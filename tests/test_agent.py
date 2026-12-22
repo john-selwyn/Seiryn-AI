@@ -64,14 +64,17 @@ def test_click_is_scaled_to_the_screen(client, pc, model):
     {"action": "delete_files"},
 ])
 def test_invalid_actions_end_the_session(client, pc, model, answer):
-    model.append(answer)
-    assert start(client).status_code == 409
+    model.extend([answer, answer])
+    state = start(client).json()
+    assert state["status"] == "invalid" and state["action"] is None
+    assert len(state["rejected"]) == 2
+    assert approve(client, state).status_code == 409
     assert pc.mock_calls == []
 
 
 def test_never_acts_on_seiryn_itself(client, pc, model):
     pc.window = {"title": "Seiryn AI - Google Chrome", "process": "chrome.exe"}
-    model.append({"action": "click", "x": 1, "y": 1})
+    model.append({"action": "click", "x": 5, "y": 5})
     assert start(client).status_code == 409
 
 

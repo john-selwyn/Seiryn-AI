@@ -24,9 +24,13 @@ function showProposal(state) {
     waiting: `Step ${state.step + 1} of ${state.max_steps}: ${action?.label}. Why: ${state.reason}`,
     done: `The AI says the task is complete. Check the screenshot. ${state.reason}`,
     limit: "Stopped: step limit reached.",
+    invalid: "Agent stopped: the model gave two invalid answers. Nothing was run.",
   };
   let details = `\nScreenshot window: ${describeWindow(state.window)}`;
   if (state.input_window) details += `\nInput went to: ${describeWindow(state.input_window)}`;
+  state.rejected.forEach((attempt, index) => {
+    details += `\nRejected answer ${index + 1}: ${attempt.answer}\nProblem: ${attempt.error}`;
+  });
   agentStatus.textContent = messages[state.status] + details;
   agentApprove.hidden = state.status !== "waiting";
 }

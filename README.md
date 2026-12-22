@@ -79,6 +79,9 @@ The panel and the server terminal show the detected window title and program
 (`before capture`, `during capture`, `before typing`). Include those lines when
 reporting a problem. They can contain private text from window titles.
 
+- An invalid answer is retried once. The panel shows what the model sent and
+  why it was rejected. Nothing invalid runs. An on-screen coordinate can still
+  be the wrong one, so always check the red circle.
 - It stops on completion, an error, **Emergency stop**, or after 8 actions.
 - Your screen is sent only to Ollama on your PC. Screenshots are not saved.
   Action labels, including typed text, are logged.
