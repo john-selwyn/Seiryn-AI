@@ -144,10 +144,10 @@ def plan_actions(body: PlanRequest):
 @app.post("/api/actions/{plan_id}/approve", dependencies=[Depends(require_app_header)])
 def approve_action(plan_id: str, body: ApproveRequest):
     try:
-        control.run_step(plan_id, body.step, database.log_action)
+        window = control.run_step(plan_id, body.step, database.log_action)
     except control.ControlError as error:
         raise HTTPException(409, str(error))
-    return {"status": "executed"}
+    return {"status": "executed", "window": window}
 
 
 @app.post("/api/actions/stop", dependencies=[Depends(require_app_header)])

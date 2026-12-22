@@ -70,7 +70,7 @@ def test_invalid_actions_end_the_session(client, pc, model, answer):
 
 
 def test_never_acts_on_seiryn_itself(client, pc, model):
-    pc.window = "Seiryn AI - Google Chrome"
+    pc.window = {"title": "Seiryn AI - Google Chrome", "process": "chrome.exe"}
     model.append({"action": "click", "x": 1, "y": 1})
     assert start(client).status_code == 409
 
@@ -78,7 +78,7 @@ def test_never_acts_on_seiryn_itself(client, pc, model):
 def test_window_change_blocks_action(client, pc, model):
     model.append(TYPE)
     state = start(client).json()
-    pc.window = "Command Prompt"
+    pc.window = {"title": "Command Prompt", "process": "cmd.exe"}
     assert approve(client, state).status_code == 409
     assert typed(pc) == ""
 

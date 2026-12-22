@@ -9,6 +9,10 @@ const actionLog = document.getElementById("action-log");
 
 let plan = null;
 
+function describeWindow(window) {
+  return `"${window.title}" (${window.process || "unknown program"})`;
+}
+
 function post(path, body = {}) {
   return api(path, {
     method: "POST",
@@ -33,7 +37,7 @@ function showPlan() {
   approveButton.textContent = `Approve step ${plan.next + 1}`;
   planStatus.textContent = finished
     ? "All steps finished."
-    : "Nothing runs until you approve. After approving, you have 3 seconds to click the target window (Open Notepad starts at once).";
+    : "Nothing runs until you approve. Notepad is brought forward for you. For mouse actions, you have 3 seconds to place the target window.";
 }
 
 function endPlan(message) {
@@ -70,13 +74,16 @@ approveButton.addEventListener("click", async () => {
   const current = plan;
   approveButton.disabled = true;
   planButton.disabled = true;
-  planStatus.textContent = "Running... click the target window now.";
+  planStatus.textContent = "Running... if the target window does not come forward, click it.";
   showError("");
   try {
-    await post(`/api/actions/${current.id}/approve`, { step: current.next });
+    const result = await post(`/api/actions/${current.id}/approve`, { step: current.next });
     if (plan === current) {
       plan.next += 1;
       showPlan();
+      if (result.window) {
+        planStatus.textContent += ` Input went to: ${describeWindow(result.window)}.`;
+      }
     }
   } catch (error) {
     if (plan === current) endPlan("Plan cancelled.");

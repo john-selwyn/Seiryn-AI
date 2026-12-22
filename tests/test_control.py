@@ -14,7 +14,16 @@ DEMO = "Open Notepad and type Hello from Seiryn."
 def pc(monkeypatch):
     fake = MagicMock()
     fake.size.return_value = (1920, 1080)
-    fake.window = "Untitled - Notepad"
+    fake.window = {"title": "Untitled - Notepad", "process": "notepad.exe"}
+    fake.focused = []
+
+    def focus(name):  # by default switching does nothing
+        fake.focused.append(name)
+        return True
+
+    monkeypatch.setattr(control, "focus_process", focus)
+    monkeypatch.setattr(control, "HANDOFF_SECONDS", 0)
+    monkeypatch.setattr(control, "FOCUS_SETTLE_SECONDS", 0)
     monkeypatch.setattr(control, "_gui", lambda: fake)
     monkeypatch.setattr(control, "active_window", lambda: fake.window)
     monkeypatch.setattr(control.subprocess, "Popen", fake.popen)
@@ -55,7 +64,7 @@ def test_demo_needs_approval_for_each_step(client, pc):
 def test_wrong_window_blocks_typing(client, pc):
     proposal = plan(client).json()
     approve(client, proposal["id"], 0)
-    pc.window = "Command Prompt"
+    pc.window = {"title": "Command Prompt", "process": "cmd.exe"}
     assert approve(client, proposal["id"], 1).status_code == 409
     assert typed(pc) == ""
 

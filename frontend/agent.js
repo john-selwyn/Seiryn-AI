@@ -25,7 +25,9 @@ function showProposal(state) {
     done: `The AI says the task is complete. Check the screenshot. ${state.reason}`,
     limit: "Stopped: step limit reached.",
   };
-  agentStatus.textContent = messages[state.status];
+  let details = `\nScreenshot window: ${describeWindow(state.window)}`;
+  if (state.input_window) details += `\nInput went to: ${describeWindow(state.input_window)}`;
+  agentStatus.textContent = messages[state.status] + details;
   agentApprove.hidden = state.status !== "waiting";
 }
 
@@ -55,13 +57,13 @@ agentButton.addEventListener("click", () => {
   input.value = "";
   agentView.hidden = true;
   agentRequest("/api/agent/start", { goal },
-    "Switch to the window the AI should see. Capturing in 3 seconds, then thinking (can take minutes).");
+    "Switch to the window the AI should see (within 10 seconds), then wait. Thinking can take minutes.");
 });
 
 agentApprove.addEventListener("click", () => {
   agentView.hidden = true;
   agentRequest(`/api/agent/${proposal.id}/approve`, { step: proposal.step },
-    "Click the target window within 3 seconds (not needed for Open Notepad or Wait). Stay there a moment, then return.");
+    "Working... Notepad comes forward by itself. For another program, click it within 10 seconds.");
 });
 
 stopButton.addEventListener("click", () => {

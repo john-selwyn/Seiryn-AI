@@ -66,14 +66,14 @@ def validate(data, image_size, screen_size, window):
         seconds = _number(data, "seconds", 1, 10)
         return {"kind": kind, "seconds": seconds, "label": f"Wait {seconds} seconds"}
 
-    # Everything below acts on a window, so remember which app the model saw.
-    app_name = window.rsplit(" - ", 1)[-1]
-    if not app_name or "Seiryn" in window:
+    # Everything below acts on a window, so remember which program the model saw.
+    if not control.is_allowed(window, None):
         raise control.ControlError(
-            "The screenshot showed Seiryn or no window. Switch to the target "
-            "window during the countdown."
+            f"The screenshot showed Seiryn or no program: detected "
+            f"{control.describe(window)}. Switch to the target window and try again."
         )
-    action = {"kind": kind, "window": app_name}
+    app_name = window["process"].removesuffix(".exe").title()
+    action = {"kind": kind, "window": window["process"]}
 
     if kind == "click":
         x = _number(data, "x", 0, image_size[0] - 1)
@@ -105,13 +105,37 @@ def _check_current(session):
         raise control.Stopped("Stopped.")
 
 
-def _observe(session, delay):
-    """Capture the screen, ask the model, and store its checked proposal."""
+def _capture(session, delay):
+    """Wait for the right window, then capture it."""
     if control.stop_event.wait(delay):
         raise control.Stopped("Stopped.")
     _check_current(session)
+    if session["target"]:
+        control.wait_for_window(session["target"], "before capture")
+    elif not session["history"]:
+        # First look: give the user time to leave the Seiryn page. If they do
+        # not, carry on: "open Notepad" is still safe to suggest.
+        try:
+            control.wait_for_window(None, "before capture")
+        except control.Stopped:
+            raise
+        except control.ControlError:
+            pass
     window = control.active_window()
-    image, image_size, screen_size = screenshot.capture_for_agent()
+    captured = screenshot.capture_for_agent()
+    after = control.active_window()
+    control.logger.info("during capture: detected %s", control.describe(after))
+    if after["process"] != window["process"]:
+        raise control.ControlError(
+            f"The window changed during capture: {control.describe(window)} "
+            f"became {control.describe(after)}."
+        )
+    return window, captured
+
+
+def _observe(session, delay):
+    """Capture the screen, ask the model, and store its checked proposal."""
+    window, (image, image_size, screen_size) = _capture(session, delay)
     prompt = PROMPT.format(goal=session["goal"], width=image_size[0],
                            height=image_size[1],
                            history="; ".join(session["history"]) or "none")
@@ -136,6 +160,7 @@ def _observe(session, delay):
         "id": session["id"], "step": len(session["history"]),
         "max_steps": MAX_STEPS, "status": status, "action": action,
         "reason": str(data.get("reason", ""))[:300],
+        "window": window, "input_window": session["input_window"],
         "image": image, "image_size": image_size,
     }
 
@@ -158,7 +183,8 @@ def start(goal):
     with _lock:
         control.stop()  # cancel any older plan
         control.stop_event.clear()
-        session = {"id": uuid.uuid4().hex, "goal": goal, "history": [], "pending": None}
+        session = {"id": uuid.uuid4().hex, "goal": goal, "history": [], "pending": None,
+                   "target": None, "input_window": None}
         _session = session
     return _guarded(session, control.COUNTDOWN_SECONDS)
 
@@ -174,13 +200,18 @@ def approve(session_id, step, log):
         action, session["pending"] = session["pending"], None  # single use
         plan = control.load_plan([action])
     try:
-        control.run_step(plan["id"], 0, log)
+        session["input_window"] = control.run_step(plan["id"], 0, log)
     except Exception:
         with _lock:
             if _session is session:
                 _session = None
         raise
     session["history"].append(action["label"])
+    # Remember which program to look at next ("wait" keeps the previous one).
+    if action["kind"] == "open_notepad":
+        session["target"] = control.NOTEPAD
+    elif action.get("window"):
+        session["target"] = action["window"]
     return _guarded(session, SETTLE_SECONDS)
 
 

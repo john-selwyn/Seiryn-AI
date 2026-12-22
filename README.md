@@ -34,7 +34,7 @@ Check the steps, then approve them one at a time.
 Demo: `Open Notepad and type Hello from Seiryn.`
 
 1. Approve step 1. Notepad opens. If it shows old text, press `Ctrl+N`.
-2. Return to Seiryn, approve step 2, then click inside Notepad within 3 seconds.
+2. Return to Seiryn and approve step 2. Notepad is brought forward automatically.
 
 | Command | Example |
 | --- | --- |
@@ -52,8 +52,8 @@ of the main screen (PyAutoGUI fail-safe).
 Safety notes:
 
 - Coordinates are real screen pixels, not positions in the screenshot preview.
-- Typing after "open notepad" only runs if the active window title contains
-  "Notepad" (English Windows). Other typing goes to whichever window you click.
+- Typing after "open notepad" only runs if the active program is
+  `notepad.exe`. Other typing goes to the window you click within 10 seconds.
 - Executed, failed and stopped actions, including typed text, are logged in
   `data/seiryn.db`. Never use this to type passwords.
 - Do not run the terminal or app as Administrator.
@@ -66,11 +66,18 @@ Notepad, click, type, scroll or wait. You approve each one.
 Demo:
 
 1. Type `Open Notepad and type Hello from Seiryn.` and click **AI agent**.
-2. During the 3 seconds, switch to your desktop or another harmless window.
-3. Check the suggestion, then click **Approve**. Notepad opens.
-4. When the next suggestion says Type, approve it, click inside Notepad within
-   3 seconds, and stay there a moment so the next screenshot shows Notepad.
-5. Return to Seiryn. Repeat until the AI says the task is complete.
+2. Minimize the browser within 10 seconds and wait.
+3. Return to Seiryn, check the suggestion, and click **Approve**.
+4. Notepad is brought forward automatically. Wait a moment, then return for
+   the next suggestion. If Notepad does not come forward, click it.
+
+For other programs, click the target window within 10 seconds of approving.
+
+### Window diagnostics
+
+The panel and the server terminal show the detected window title and program
+(`before capture`, `during capture`, `before typing`). Include those lines when
+reporting a problem. They can contain private text from window titles.
 
 - It stops on completion, an error, **Emergency stop**, or after 8 actions.
 - Your screen is sent only to Ollama on your PC. Screenshots are not saved.

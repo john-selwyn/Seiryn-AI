@@ -1,11 +1,18 @@
 """Plans and runs PC actions. Nothing runs until the user approves each step."""
-import ctypes
+import logging
 import re
 import subprocess
 import threading
+import time
 import uuid
 
-COUNTDOWN_SECONDS = 3  # time to click the window you want to control
+from backend import windows
+
+COUNTDOWN_SECONDS = 3  # time to place the mouse for manual mouse actions
+HANDOFF_SECONDS = 10  # longest wait for the target window to come forward
+FOCUS_SETTLE_SECONDS = 0.5
+NOTEPAD = "notepad.exe"
+logger = logging.getLogger("uvicorn.error")  # shows in the server terminal
 MAX_TEXT = 500
 # Only these keys can be pressed. The Windows key is deliberately left out.
 ALLOWED_KEYS = {
@@ -59,12 +66,12 @@ def parse(request):
     target = None
     for action in actions:
         if action["kind"] == "open_notepad":
-            target = "Notepad"
+            target = NOTEPAD
         elif action["kind"] in ("click", "move"):
             target = None
         elif action["kind"] in ("type", "press") and target:
             action["window"] = target
-            action["label"] += f" (only into {target})"
+            action["label"] += " (only into Notepad)"
     return actions
 
 
@@ -148,7 +155,7 @@ def run_step(plan_id, step, log):
 
     status = "failed"
     try:
-        _execute(action)
+        window = _execute(action)
         status = "executed"
     except Stopped:
         status = "stopped"
@@ -169,6 +176,7 @@ def run_step(plan_id, step, log):
                     _plan["next"] += 1
                 else:
                     _plan = None  # never continue after a problem
+    return window  # where keyboard or agent input went, if checked
 
 
 def _gui():
@@ -179,11 +187,15 @@ def _gui():
 
 
 def active_window():
-    """Title of the window that would receive typing (Windows only)."""
-    user32 = ctypes.windll.user32
-    title = ctypes.create_unicode_buffer(256)
-    user32.GetWindowTextW(user32.GetForegroundWindow(), title, 256)
-    return title.value
+    return windows.foreground()
+
+
+def focus_process(name):
+    return windows.focus_process(name)
+
+
+def describe(window):
+    return f"'{window['title']}' ({window['process'] or 'unknown program'})"
 
 
 def _check_stop():
@@ -191,11 +203,48 @@ def _check_stop():
         raise Stopped("Stopped.")
 
 
-def _check_window(expected):
-    title = active_window()
-    if not title or "Seiryn" in title or (expected and expected not in title):
-        wanted = expected or "the window you want to type in"
-        raise ControlError(f"Wrong window, so nothing more was done. Click {wanted} during the countdown.")
+def is_allowed(window, target):
+    """Is this a window we may act on? `target` is a program name or None."""
+    # Our own page, in any browser. Notepad may show "Seiryn" in its title.
+    own_page = "Seiryn AI" in window["title"] and window["process"] != NOTEPAD
+    if own_page or not window["process"]:
+        return False
+    return window["process"] == target if target else True
+
+
+def check_window(target, stage):
+    """Check the window in front right now, and record what was found."""
+    window = active_window()
+    logger.info("%s: detected %s, expected %s", stage, describe(window),
+                target or "any window except Seiryn")
+    if not is_allowed(window, target):
+        raise ControlError(
+            f"Wrong window {stage}, so nothing more was done. Expected "
+            f"{target or 'a window other than Seiryn'}, detected {describe(window)}."
+        )
+    return window
+
+
+def wait_for_window(target, stage):
+    """Wait for the target to come forward. Notepad is brought forward for you."""
+    deadline = time.monotonic() + HANDOFF_SECONDS
+    focused = False
+    while True:
+        _check_stop()
+        window = active_window()
+        if is_allowed(window, target):
+            break
+        # Try only until it works once, so we never keep fighting the user.
+        if target == NOTEPAD and not focused:
+            focused = focus_process(NOTEPAD)
+            if focused:
+                continue
+        if time.monotonic() >= deadline:
+            break  # check_window below raises with the details
+        stop_event.wait(0.25)
+    if stop_event.wait(FOCUS_SETTLE_SECONDS):
+        raise Stopped("Stopped.")
+    return check_window(target, stage)
 
 
 def _execute(action):
@@ -204,17 +253,26 @@ def _execute(action):
         if stop_event.wait(action["seconds"]):
             raise Stopped("Stopped.")
         return
-    if kind != "open_notepad" and stop_event.wait(COUNTDOWN_SECONDS):
-        raise Stopped("Stopped.")
     _check_stop()
 
     if kind == "open_notepad":
-        subprocess.Popen(["notepad.exe"])
-        return
+        subprocess.Popen([NOTEPAD])
+        try:
+            wait_for_window(NOTEPAD, "after opening Notepad")
+        except Stopped:
+            raise
+        except ControlError:
+            pass  # it did open; the next step checks the window again
+        return None
 
     gui = _gui()
-    if kind in ("click", "scroll") and action.get("window"):
-        _check_window(action["window"])
+    target, window = action.get("window"), None
+    if target or kind in ("type", "press"):
+        window = wait_for_window(target, "before " + ("typing" if kind == "type" else kind))
+        target = window["process"]  # stay with this program from here on
+    elif stop_event.wait(COUNTDOWN_SECONDS):
+        raise Stopped("Stopped.")
+
     if kind in ("move", "click"):
         width, height = gui.size()
         x, y = action["x"], action["y"]
@@ -233,8 +291,10 @@ def _execute(action):
     elif kind == "type":
         for character in action["text"]:
             _check_stop()
-            _check_window(action.get("window"))
+            now = active_window()
+            if not is_allowed(now, target):
+                check_window(target, "while typing")  # logs and explains
             gui.write(character)
     elif kind == "press":
-        _check_window(action.get("window"))
         gui.hotkey(*action["keys"].split("+"))
+    return window
