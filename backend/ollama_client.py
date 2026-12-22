@@ -8,9 +8,19 @@ MODEL = "qwen2.5vl:3b"
 class OllamaError(Exception):
     """A problem we can explain to the user."""
 
-    def __init__(self, message, status_code=502):
+    def __init__(self, message, status_code=502, retry_without_schema=False):
         super().__init__(message)
         self.status_code = status_code
+        self.retry_without_schema = retry_without_schema
+
+
+def _error_detail(response):
+    """Ollama's own explanation, if it sent one."""
+    try:
+        detail = response.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        detail = response.text
+    return str(detail).strip()[:500] or "no details"
 
 
 def chat(messages, schema=None):
@@ -35,7 +45,15 @@ def chat(messages, schema=None):
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 404:
             raise OllamaError(f"Model not found. Run: ollama pull {MODEL}", 503)
-        raise OllamaError(f"Ollama returned error {error.response.status_code}.")
+        code = error.response.status_code
+        raise OllamaError(
+            f"Ollama returned error {code}: {_error_detail(error.response)}",
+            retry_without_schema=bool(schema) and code == 500,
+        )
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        raise OllamaError("Could not get a valid reply from Ollama.")
+        raise OllamaError("Could not get a valid reply from Ollama.",
+                          retry_without_schema=bool(schema))
+    # Some versions report a grammar failure as a successful, empty reply.
+    if schema and not reply:
+        raise OllamaError("Ollama returned an empty reply.", retry_without_schema=True)
     return reply

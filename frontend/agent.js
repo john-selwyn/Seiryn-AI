@@ -28,6 +28,9 @@ function showProposal(state) {
   };
   let details = `\nScreenshot window: ${describeWindow(state.window)}`;
   if (state.input_window) details += `\nInput went to: ${describeWindow(state.input_window)}`;
+  if (state.schema_error) {
+    details += `\nStructured output failed, so it was asked without it: ${state.schema_error}`;
+  }
   state.rejected.forEach((attempt, index) => {
     details += `\nRejected answer ${index + 1}: ${attempt.answer}\nProblem: ${attempt.error}`;
   });

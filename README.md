@@ -73,6 +73,19 @@ Demo:
 
 For other programs, click the target window within 10 seconds of approving.
 
+### Ollama grammar errors
+
+If Ollama fails on the structured-output request (for example `Unexpected
+empty grammar stack`), the agent asks again without it. The same Python checks
+apply. To test your setup with a drawn image (no mouse or keyboard use):
+
+    $env:SEIRYN_OLLAMA_TEST = "1"
+    .venv\Scripts\python.exe -m pytest tests/test_ollama_integration.py -v -rxX
+    Remove-Item Env:SEIRYN_OLLAMA_TEST
+
+`XPASS` or `XFAIL` for the union test is only information.
+If errors keep repeating, run `ollama stop qwen2.5vl:3b` and try again.
+
 ### Window diagnostics
 
 The panel and the server terminal show the detected window title and program

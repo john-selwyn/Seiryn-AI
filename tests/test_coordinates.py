@@ -57,9 +57,8 @@ def test_stop_prevents_retry(client, pc, model, monkeypatch):
     assert len(calls) == 1
 
 
-def test_only_click_has_coordinates():
-    for shape in agent.answer_schema(960, 532)["anyOf"]:
-        is_click = shape["properties"]["action"]["enum"] == ["click"]
-        assert ("x" in shape["required"]) == is_click
-        assert ("y" in shape["required"]) == is_click
-        assert ("x" in shape["properties"]) == is_click
+def test_schema_is_flat():
+    text = json.dumps(agent.SCHEMA)
+    for word in ("anyOf", "oneOf", "allOf", "minimum", "maximum", "$ref", '"if"'):
+        assert word not in text
+    assert agent.SCHEMA["required"] == ["action", "reason"]
