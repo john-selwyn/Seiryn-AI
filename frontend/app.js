@@ -6,6 +6,13 @@ const sendButton = document.getElementById("send");
 const newChatButton = document.getElementById("new-chat");
 const errorBox = document.getElementById("error");
 
+const captureButton = document.getElementById("capture");
+const preview = document.getElementById("preview");
+const previewImage = document.getElementById("preview-image");
+const describeButton = document.getElementById("describe");
+const discardButton = document.getElementById("discard");
+
+let screenshot = null; // base64 image, kept only in this page's memory
 let currentId = null; // null means a new, unsaved chat
 let busy = false;     // true while we wait for the server
 
@@ -34,6 +41,9 @@ function setBusy(value) {
   busy = value;
   sendButton.disabled = value;
   newChatButton.disabled = value;
+  captureButton.disabled = value;
+  describeButton.disabled = value;
+  discardButton.disabled = value;
   list.querySelectorAll("button").forEach((b) => (b.disabled = value));
 }
 
@@ -80,6 +90,7 @@ async function openConversation(id) {
   try {
     const messages = await api(`/api/conversations/${id}/messages`);
     setCurrent(id);
+    discardScreenshot();
     messagesBox.replaceChildren();
     messages.forEach((m) => addMessage(m.role, m.content));
   } catch (error) {
@@ -95,10 +106,72 @@ async function openConversation(id) {
 function newChat() {
   if (busy) return;
   setCurrent(null);
+  discardScreenshot();
   showEmpty();
   showError("");
   list.querySelector(".active")?.classList.remove("active");
   input.focus();
+}
+
+function discardScreenshot() {
+  screenshot = null;
+  previewImage.removeAttribute("src");
+  preview.hidden = true;
+}
+
+function postScreenshot(path, body) {
+  return api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Seiryn": "1" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function captureScreen() {
+  if (busy) return;
+  setBusy(true);
+  showError("");
+  discardScreenshot();
+  try {
+    // A short countdown so you can switch to the window you want to show.
+    for (let seconds = 3; seconds > 0; seconds--) {
+      captureButton.textContent = `Capturing in ${seconds}...`;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    const data = await postScreenshot("/api/screenshot", {});
+    screenshot = data.image;
+    previewImage.src = `data:image/png;base64,${screenshot}`;
+    preview.hidden = false;
+  } catch (error) {
+    showError(error.message);
+  }
+  captureButton.textContent = "Capture screen";
+  setBusy(false);
+}
+
+async function describeScreenshot() {
+  if (busy || !screenshot) return;
+  setBusy(true);
+  showError("");
+  const loading = addMessage("assistant loading", "Seiryn is looking at your screen...");
+  try {
+    const data = await postScreenshot("/api/screenshot/describe", {
+      image: screenshot,
+      conversation_id: currentId,
+    });
+    loading.remove();
+    addMessage("user", "[Screenshot] Describe my screen.");
+    addMessage("assistant", data.reply);
+    discardScreenshot();
+    setCurrent(data.conversation_id);
+    await loadSidebar();
+  } catch (error) {
+    // The preview stays, so you can try again.
+    loading.remove();
+    if (!messagesBox.children.length) showEmpty();
+    showError(error.message);
+  }
+  setBusy(false);
 }
 
 async function sendMessage(event) {
@@ -137,6 +210,9 @@ async function sendMessage(event) {
 }
 
 form.addEventListener("submit", sendMessage);
+captureButton.addEventListener("click", captureScreen);
+describeButton.addEventListener("click", describeScreenshot);
+discardButton.addEventListener("click", discardScreenshot);
 newChatButton.addEventListener("click", newChat);
 input.addEventListener("keydown", (event) => {
   // Enter sends, Shift+Enter adds a new line.

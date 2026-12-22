@@ -10,7 +10,7 @@ from backend.main import app
 def client(tmp_path, monkeypatch):
     # Use a temporary database so tests never touch your real chats.
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "test.db")
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client
 
 

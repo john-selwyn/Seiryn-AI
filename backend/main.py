@@ -1,12 +1,13 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import database, ollama_client
+from backend import database, ollama_client, screenshot
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -20,6 +21,9 @@ async def lifespan(app):
 app = FastAPI(title="Seiryn AI", lifespan=lifespan)
 
 
+# Only answer requests addressed to this PC. This stops a website from
+# reaching the app by pointing its own domain name at 127.0.0.1.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
 
@@ -66,6 +70,47 @@ def chat(request: ChatRequest):
 
     # Saved only after success, so failed attempts leave no half conversations.
     conversation_id = database.save_exchange(request.conversation_id, text, reply)
+    return {"conversation_id": conversation_id, "reply": reply}
+
+
+def require_app_header(x_seiryn: str | None = Header(None)):
+    # Other websites cannot send this header, so they cannot trigger a capture.
+    if x_seiryn != "1":
+        raise HTTPException(403, "Screenshots can only be requested by the Seiryn page.")
+
+
+class DescribeRequest(BaseModel):
+    image: str = Field(min_length=1, max_length=15_000_000)
+    conversation_id: int | None = None
+
+
+@app.post("/api/screenshot", dependencies=[Depends(require_app_header)])
+def take_screenshot():
+    try:
+        return {"image": screenshot.capture()}
+    except screenshot.ScreenshotError as error:
+        raise HTTPException(500, str(error))
+
+
+@app.post("/api/screenshot/describe", dependencies=[Depends(require_app_header)])
+def describe_screenshot(request: DescribeRequest):
+    if request.conversation_id is not None:
+        require_conversation(request.conversation_id)
+
+    # Only the screenshot is sent (no history), to fit the small model's memory.
+    try:
+        reply = ollama_client.chat([{
+            "role": "user",
+            "content": "Describe what is visible on this computer screen.",
+            "images": [request.image],
+        }])
+    except ollama_client.OllamaError as error:
+        raise HTTPException(error.status_code, str(error))
+
+    # Only text is saved. The image is never stored.
+    conversation_id = database.save_exchange(
+        request.conversation_id, "[Screenshot] Describe my screen.", reply
+    )
     return {"conversation_id": conversation_id, "reply": reply}
 
 
