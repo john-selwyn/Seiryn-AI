@@ -50,3 +50,9 @@ def test_bad_requests(client):
     assert client.post("/api/chat", json={"message": "  "}).status_code == 422
     assert client.post("/api/chat", json={"message": "Hi", "conversation_id": 99}).status_code == 404
     assert client.get("/api/conversations/99/messages").status_code == 404
+
+
+def test_frontend_is_served(client):
+    assert "Seiryn AI" in client.get("/").text
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/style.css").status_code == 200
