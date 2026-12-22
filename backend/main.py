@@ -1,9 +1,14 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend import database, ollama_client
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 
 @asynccontextmanager
@@ -13,6 +18,15 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Seiryn AI", lifespan=lifespan)
+
+
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+
+@app.get("/")
+def index():
+    """The chat page."""
+    return FileResponse(FRONTEND_DIR / "index.html")
 
 
 class ChatRequest(BaseModel):
