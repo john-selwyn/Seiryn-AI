@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import control, database, ollama_client, screenshot
+from backend import agent, control, database, ollama_client, screenshot
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -152,8 +152,33 @@ def approve_action(plan_id: str, body: ApproveRequest):
 
 @app.post("/api/actions/stop", dependencies=[Depends(require_app_header)])
 def stop_actions():
-    control.stop()
+    agent.stop()  # also cancels any PC action
     return {"status": "stopped"}
+
+
+class AgentRequest(BaseModel):
+    goal: str = Field(min_length=1, max_length=500)
+
+
+def run_agent(function, *args):
+    try:
+        return function(*args)
+    except ollama_client.OllamaError as error:
+        raise HTTPException(error.status_code, str(error))
+    except screenshot.ScreenshotError as error:
+        raise HTTPException(500, str(error))
+    except control.ControlError as error:
+        raise HTTPException(409, str(error))
+
+
+@app.post("/api/agent/start", dependencies=[Depends(require_app_header)])
+def start_agent(body: AgentRequest):
+    return run_agent(agent.start, body.goal)
+
+
+@app.post("/api/agent/{session_id}/approve", dependencies=[Depends(require_app_header)])
+def approve_agent(session_id: str, body: ApproveRequest):
+    return run_agent(agent.approve, session_id, body.step, database.log_action)
 
 
 @app.get("/api/actions/log", dependencies=[Depends(require_app_header)])

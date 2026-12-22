@@ -34,6 +34,14 @@
         <p id="plan-status" role="status"></p>
         <button id="approve" type="button"></button>
       </div>
+      <div id="agent" hidden>
+        <p id="agent-status" role="status"></p>
+        <div id="agent-view" hidden>
+          <img id="agent-image" alt="Screen the AI looked at">
+          <span id="agent-marker" hidden></span>
+        </div>
+        <button id="agent-approve" type="button" hidden>Approve</button>
+      </div>
       <button id="stop" type="button">Emergency stop</button>
     </div>
     <form id="chat-form">
@@ -41,10 +49,12 @@
       <textarea id="input" rows="1" placeholder="Message Seiryn..." aria-label="Message"></textarea>
       <button id="send" type="submit">Send</button>
       <button id="plan-button" type="button">PC action</button>
+      <button id="agent-button" type="button">AI agent</button>
     </form>
   </main>
 
   <script src="/static/app.js"></script>
   <script src="/static/actions.js"></script>
+  <script src="/static/agent.js"></script>
 </body>
 </html>

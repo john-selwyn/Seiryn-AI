@@ -13,12 +13,15 @@ class OllamaError(Exception):
         self.status_code = status_code
 
 
-def chat(messages):
+def chat(messages, schema=None):
     """Send the conversation to Ollama and return the reply text."""
+    body = {"model": MODEL, "messages": messages, "stream": False}
+    if schema:  # ask for JSON in this exact shape
+        body.update(format=schema, options={"temperature": 0})
     try:
         response = httpx.post(
             f"{OLLAMA_URL}/api/chat",
-            json={"model": MODEL, "messages": messages, "stream": False},
+            json=body,
             # Local models can be slow, especially on the first message.
             timeout=httpx.Timeout(300, connect=5),
             trust_env=False,  # never send local requests through a proxy

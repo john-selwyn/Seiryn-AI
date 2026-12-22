@@ -45,11 +45,7 @@ def parse(request):
                 text = text[1:-1]
             else:
                 text = text.removesuffix(".")
-            # Line breaks would press Enter without a separate approval.
-            if not text or len(text) > MAX_TEXT or not all(" " <= c <= "~" for c in text):
-                raise ControlError(
-                    f"Text must be 1-{MAX_TEXT} plain English characters on one line."
-                )
+            check_text(text)
             actions.append({"kind": "type", "text": text,
                             "label": f'Type "{text}"'})
             break
@@ -107,9 +103,22 @@ def _parse_one(command):
     raise ControlError(f"I can't do '{command}'. {HELP}")
 
 
+def check_text(text):
+    # Line breaks would press Enter without a separate approval.
+    if (not isinstance(text, str) or not text or len(text) > MAX_TEXT
+            or not all(" " <= c <= "~" for c in text)):
+        raise ControlError(
+            f"Text must be 1-{MAX_TEXT} plain English characters on one line."
+        )
+
+
 def create_plan(request):
+    return load_plan(parse(request))
+
+
+def load_plan(actions):
+    """Store already validated actions until they are approved."""
     global _plan
-    actions = parse(request)
     with _lock:
         if _running:
             raise ControlError("An action is still running.")
@@ -186,11 +195,15 @@ def _check_window(expected):
     title = active_window()
     if not title or "Seiryn" in title or (expected and expected not in title):
         wanted = expected or "the window you want to type in"
-        raise ControlError(f"Nothing was typed there. Click {wanted} during the countdown.")
+        raise ControlError(f"Wrong window, so nothing more was done. Click {wanted} during the countdown.")
 
 
 def _execute(action):
     kind = action["kind"]
+    if kind == "wait":
+        if stop_event.wait(action["seconds"]):
+            raise Stopped("Stopped.")
+        return
     if kind != "open_notepad" and stop_event.wait(COUNTDOWN_SECONDS):
         raise Stopped("Stopped.")
     _check_stop()
@@ -200,6 +213,8 @@ def _execute(action):
         return
 
     gui = _gui()
+    if kind in ("click", "scroll") and action.get("window"):
+        _check_window(action["window"])
     if kind in ("move", "click"):
         width, height = gui.size()
         x, y = action["x"], action["y"]

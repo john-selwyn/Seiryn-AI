@@ -58,6 +58,30 @@ Safety notes:
   `data/seiryn.db`. Never use this to type passwords.
 - Do not run the terminal or app as Administrator.
 
+## AI agent (experimental)
+
+The model looks at your screen and suggests **one action at a time**: open
+Notepad, click, type, scroll or wait. You approve each one.
+
+Demo:
+
+1. Type `Open Notepad and type Hello from Seiryn.` and click **AI agent**.
+2. During the 3 seconds, switch to your desktop or another harmless window.
+3. Check the suggestion, then click **Approve**. Notepad opens.
+4. When the next suggestion says Type, approve it, click inside Notepad within
+   3 seconds, and stay there a moment so the next screenshot shows Notepad.
+5. Return to Seiryn. Repeat until the AI says the task is complete.
+
+- It stops on completion, an error, **Emergency stop**, or after 8 actions.
+- Your screen is sent only to Ollama on your PC. Screenshots are not saved.
+  Action labels, including typed text, are logged.
+- A small model makes mistakes. **Read every suggestion.** For clicks, check
+  the red circle. It may also claim it is done when it is not.
+- Actions that act on a window are refused if a different app is active.
+  This checks the app, not the exact tab or file.
+- Clicking the desktop or taskbar may be refused (no window title).
+- Start on the primary monitor, with private and important windows closed.
+
 ## Screen capture
 
 1. Click **Capture screen**, then switch to the window you want within 3 seconds.
