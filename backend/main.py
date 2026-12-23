@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import agent, control, database, ollama_client, screenshot
+from backend import agent, control, database, ollama_client, screenshot, web_browser, browser_research
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -16,6 +16,7 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 async def lifespan(app):
     database.init_db()
     yield
+    await web_browser.worker.shutdown()
 
 
 app = FastAPI(title="Seiryn AI", lifespan=lifespan)
@@ -151,9 +152,44 @@ def approve_action(plan_id: str, body: ApproveRequest):
 
 
 @app.post("/api/actions/stop", dependencies=[Depends(require_app_header)])
-def stop_actions():
+async def stop_actions():
     agent.stop()  # also cancels any PC action
+    browser_research.cancel()
+    await web_browser.worker.stop()
     return {"status": "stopped"}
+
+
+class BrowserRequest(BaseModel):
+    action: str = Field(max_length=20)
+    value: str = Field(default="", max_length=2000)
+    label: str = Field(default="", max_length=200)
+    token: str = Field(default="", max_length=100)
+
+
+@app.post("/api/browser/action", dependencies=[Depends(require_app_header)])
+async def browser_action(body: BrowserRequest):
+    if body.action == "close":
+        browser_research.cancel()
+    elif browser_research.running():
+        raise HTTPException(409, "Browser research is running. Use Emergency Stop to cancel.")
+    try:
+        return await web_browser.worker.act(body.action, body.value, body.label, body.token)
+    except web_browser.BrowserError as error:
+        raise HTTPException(409, str(error))
+
+
+class ResearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/browser/research", dependencies=[Depends(require_app_header)])
+async def browser_research_task(body: ResearchRequest):
+    try:
+        return await browser_research.research(body.query)
+    except web_browser.BrowserError as error:
+        raise HTTPException(409, str(error))
+    except ollama_client.OllamaError as error:
+        raise HTTPException(error.status_code, str(error))
 
 
 class AgentRequest(BaseModel):
