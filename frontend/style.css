@@ -137,3 +137,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .activity { display: none; }
   main { min-height: 0; }
 }
+
+#browser-panel { width: min(760px, 100% - 32px); margin: 0 auto 12px; }
+#browser-panel summary { cursor: pointer; }
+.browser-fields { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.browser-fields input { flex: 1; min-width: 140px; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
+#browser-output { max-height: 24vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
