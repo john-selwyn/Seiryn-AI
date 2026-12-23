@@ -1,10 +1,11 @@
 """An isolated, temporary Playwright browser. All methods run on the API event loop."""
 import asyncio
+import base64
 import ipaddress
 import secrets
 import socket
 import time
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import parse_qs, quote_plus, urlsplit
 
 TIMEOUT = 12000
 MAX_TEXT = 12000
@@ -44,6 +45,55 @@ async def public_url(url):
     return url
 
 
+CURSOR_SCRIPT = """
+(() => {
+  if (window.top !== window) return;
+  let dot;
+  function create() {
+    if (dot || !document.documentElement) return;
+    dot = document.createElement('div');
+    dot.setAttribute('aria-hidden', 'true');
+    dot.style.cssText = 'position:fixed;left:50%;top:50%;width:20px;height:20px;' +
+      'border:3px solid #fff;border-radius:50%;background:#247aff99;' +
+      'box-shadow:0 0 0 2px #1457c9,0 2px 8px #0008;box-sizing:border-box;' +
+      'transform:translate(-50%,-50%);pointer-events:none;z-index:2147483647;';
+    document.documentElement.appendChild(dot);
+  }
+  document.addEventListener('DOMContentLoaded', create, {once:true});
+  document.addEventListener('pointermove', e => {
+    create();
+    if (dot) { dot.style.left = e.clientX + 'px'; dot.style.top = e.clientY + 'px'; }
+  }, true);
+})();
+"""
+
+
+def bing_result_url(href):
+    """Extract public-looking organic result URLs; public_url checks DNS before navigation."""
+    try:
+        parts = urlsplit(href)
+        host = (parts.hostname or "").lower()
+        if host == "bing.com" or host.endswith(".bing.com"):
+            encoded = parse_qs(parts.query).get("u", [""])[0]
+            if not encoded.startswith("a1"):
+                return None
+            encoded = encoded[2:]
+            href = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()
+        parts = _url_parts(href)
+        host = parts.hostname.lower()
+        if host == "bing.com" or host.endswith(".bing.com"):
+            return None
+        return href
+    except (BrowserError, ValueError, UnicodeError):
+        return None
+
+
+def is_bing_search(url):
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return (host == "bing.com" or host.endswith(".bing.com")) and parts.path == "/search"
+
+
 class BrowserSession:
     def __init__(self):
         self.driver = self.browser = self.context = self.page = None
@@ -53,6 +103,7 @@ class BrowserSession:
         self.submission = None
         self.navigation = False
         self.links = []
+        self.results = []
 
     async def _route(self, route):
         try:
@@ -82,6 +133,7 @@ class BrowserSession:
                 try:
                     context = await browser.new_context(
                         accept_downloads=False, service_workers="block")
+                    await context.add_init_script(CURSOR_SCRIPT)
                     await context.route("**/*", self._route)
                     page = await context.new_page()
                 except BaseException:
@@ -107,6 +159,7 @@ class BrowserSession:
         self.submission = None
         self.navigation = False
         self.links = []
+        self.results = []
         context, browser, driver = self.context, self.browser, self.driver
         self.context = self.browser = self.driver = self.page = None
         for obj, method in ((context, "close"), (browser, "close"), (driver, "stop")):
@@ -116,6 +169,35 @@ class BrowserSession:
                 except Exception:
                     pass
 
+    async def point_to_link(self, href, generation):
+        """Move the browser pointer visibly before following a listed link."""
+        try:
+            point = await self.page.evaluate("""href => {
+              const link = Array.from(document.querySelectorAll('a[href]'))
+                .find(a => a.href === href);
+              if (!link) return null;
+              link.scrollIntoView({block:'center', behavior:'instant'});
+              const r = link.getBoundingClientRect();
+              const x = r.left + r.width / 2, y = r.top + r.height / 2;
+              return r.width && r.height && x >= 0 && y >= 0 &&
+                x < innerWidth && y < innerHeight ? {x,y} : null;
+            }""", href)
+            if not point:
+                return
+            viewport = self.page.viewport_size or {"width": 800, "height": 600}
+            x, y = viewport["width"] / 2, viewport["height"] / 2
+            for step in range(1, 9):
+                if generation != self.generation:
+                    raise BrowserError("Browser stopped.")
+                await self.page.mouse.move(x + (point["x"] - x) * step / 8,
+                                           y + (point["y"] - y) * step / 8)
+                await asyncio.sleep(0.015)
+        except BrowserError:
+            raise
+        except Exception:
+            # Cursor decoration must never prevent read-only navigation.
+            return
+
     async def snapshot(self):
         page = self.page
         text = await page.locator("body").inner_text(timeout=TIMEOUT)
@@ -123,8 +205,18 @@ class BrowserSession:
             """els => els.filter(e => e.innerText.trim() && e.getClientRects().length)
                 .slice(0, 30).map(e => ({name: e.innerText.trim().slice(0, 100), url: e.href}))""")
         self.links = links
+        self.results = []
+        if is_bing_search(page.url):
+            organic = await page.locator("li.b_algo h2 a[href]").evaluate_all(
+                """els => els.slice(0, 12).map(a => ({name: a.innerText.trim().slice(0, 150), href: a.href}))""")
+            seen = set()
+            for item in organic:
+                url = bing_result_url(item["href"])
+                if url and url not in seen:
+                    seen.add(url)
+                    self.results.append({"name": item["name"], "url": url, "href": item["href"]})
         return {"url": page.url, "title": await page.title(), "text": text[:MAX_TEXT],
-                "links": links, "tabs": [{"index": i, "url": p.url}
+                "links": links, "results": self.results, "tabs": [{"index": i, "url": p.url}
                          for i, p in enumerate(self.context.pages)]}
 
     async def act(self, action, value="", label="", token=""):
@@ -135,19 +227,30 @@ class BrowserSession:
             if action == "close":
                 await self.stop()
                 return {"closed": True}
-            if action not in ("navigate", "search", "follow", "read", "new", "tab", "fill", "prepare", "submit"):
+            if action not in ("navigate", "search", "follow", "visit", "read", "new", "tab", "fill", "prepare", "submit"):
                 raise BrowserError("Unsupported browser action.")
             await self._ensure(generation)
             try:
                 if action != "submit":
                     self.pending = None
-                if action in ("navigate", "search", "follow"):
+                if action in ("navigate", "search", "follow", "visit"):
+                    href = None
+                    if action == "visit":
+                        try:
+                            index = int(value)
+                            if index < 0:
+                                raise ValueError()
+                            item = self.results[index]
+                            value, href = item["url"], item["href"]
+                        except (ValueError, IndexError):
+                            raise BrowserError("Choose a listed search result.") from None
                     if action == "follow":
                         try:
                             index = int(value)
                             if index < 0:
                                 raise ValueError()
                             value = self.links[index]["url"]
+                            href = value
                         except (ValueError, IndexError):
                             raise BrowserError("Choose a listed link number.") from None
                     if not value.strip():
@@ -155,6 +258,10 @@ class BrowserSession:
                     url = (value.strip() if action != "search" else
                            "https://www.bing.com/search?q=" + quote_plus(value.strip()))
                     await public_url(url)
+                    if href:
+                        await self.point_to_link(href, generation)
+                    if generation != self.generation:
+                        raise BrowserError("Browser stopped.")
                     self.navigation = True
                     try:
                         await self.page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT)
