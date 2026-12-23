@@ -10,7 +10,7 @@ from backend.main import app
 def client(tmp_path, monkeypatch):
     # Use a temporary database so tests never touch your real chats.
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "test.db")
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client
 
 
@@ -50,3 +50,9 @@ def test_bad_requests(client):
     assert client.post("/api/chat", json={"message": "  "}).status_code == 422
     assert client.post("/api/chat", json={"message": "Hi", "conversation_id": 99}).status_code == 404
     assert client.get("/api/conversations/99/messages").status_code == 404
+
+
+def test_frontend_is_served(client):
+    assert "Seiryn AI" in client.get("/").text
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/style.css").status_code == 200
