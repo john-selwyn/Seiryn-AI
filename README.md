@@ -230,3 +230,32 @@ Emergency Stop cancels recovery.
 Seiryn stops when input may already have been sent, including a failure partway
 through typing. Inspect the target before starting a new task. Guided Notepad
 workflows and application launches do not automatically retry.
+
+## Batch 11 — Browser tools
+
+In Windows PowerShell, from the project folder, install the new dependency
+and Chromium once.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
+
+Start Seiryn and expand **Browser tools**. Search or navigate to a public
+website, read its text and links, follow a numbered link, or switch between
+listed tabs. Fill a field by its exact accessible label. To submit a form,
+enter the submit button's accessible name, select **Review submit**, then
+**Confirm submission**. The confirmation expires after 60 seconds.
+
+This opens a separate temporary Chromium session. It does not use your
+existing Edge profile. Password and file fields and private addresses are
+blocked. Some websites may block automation or run scripts when a field is
+filled. Avoid entering sensitive information. **Emergency stop** closes the
+browser session. Browser tools have their own controls and AI research mode. They are not
+yet connected to the model's autonomous desktop planner.
+
+For AI-assisted research, enter a query in the Browser tools value field and
+click **Research with AI**. Seiryn searches once, reads up to two selected
+result links and summarizes the excerpts with source URLs using local Ollama.
+Emergency Stop cancels further research. Search queries are sent to Bing and
+selected public sites are visited. Form submission remains a separate action.
