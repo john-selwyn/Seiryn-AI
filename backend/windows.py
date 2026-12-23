@@ -179,3 +179,19 @@ def read_clipboard():
             kernel32.GlobalUnlock(handle)
     finally:
         user32.CloseClipboard()
+
+
+
+
+def window_at_point(x, y):
+    """Identify the top-level window under a proposed mouse click."""
+    user32, kernel32 = _libraries()
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetAncestor.restype = wintypes.HWND
+    handle = user32.WindowFromPoint(wintypes.POINT(x, y))
+    root = user32.GetAncestor(handle, 2) if handle else None  # GA_ROOT
+    if not root:
+        return {"title": "", "process": ""}
+    return _describe(user32, kernel32, root)
