@@ -190,3 +190,17 @@ are checked against the target program at the click position. These checks
 cannot determine whether every click is harmless. Use blank test documents,
 close sensitive windows and monitor the task. Calculator verification replaces
 the clipboard. Windows focus changes or model mistakes can still stop a task.
+
+
+## Guided multi-app tasks
+
+In **AI agent**, try `Calculate 25*4 then type the result into Notepad`.
+Seiryn opens Calculator, verifies its displayed result, opens Notepad and
+types the verified number into a blank tab. The workflow stops if the result
+cannot be verified or the Notepad tab cannot be confirmed blank. Calculator
+verification replaces the clipboard. Windows must allow Seiryn to focus the
+apps and read the Notepad editor. If either check fails, the task stops.
+
+This guided workflow accepts one arithmetic expression supported by Calculator.
+Other requests continue through the existing agent. Test with blank documents
+and use **Emergency stop** to interrupt the task.
