@@ -11,6 +11,12 @@ let proposal = null;
 let agentRun = 0; // changes on start and stop, so late replies are ignored
 
 function showProposal(state) {
+  if (state.status === "stopped") {
+    agentStatus.textContent = state.message || "Agent stopped.";
+    agentView.hidden = true;
+    agentApprove.hidden = true;
+    return;
+  }
   if (state.status === "fallback") {
     agentStatus.textContent = state.message;
     agentView.hidden = true;
@@ -69,13 +75,40 @@ async function agentRequest(path, body, waitingText) {
   await loadLog().catch((error) => showError(error.message));
 }
 
-agentButton.addEventListener("click", () => {
+// One click authorizes the task. Each subsequent step still goes through
+// server-side validation and the same stop controls.
+agentButton.addEventListener("click", async () => {
   const goal = input.value.trim();
   if (!goal) return showError("Type a task for the AI agent in the message box first.");
+  const run = ++agentRun;
   input.value = "";
+  agentBox.hidden = false;
   agentView.hidden = true;
-  agentRequest("/api/agent/start", { goal },
-    "Working... An \"open Notepad and type\" request opens Notepad by itself. For other tasks, switch to the target window; thinking can take minutes.");
+  agentApprove.hidden = true;
+  agentButton.disabled = true;
+  agentStatus.textContent = "Starting autonomous task...";
+  showError("");
+  try {
+    let state = await post("/api/agent/autonomous/start", { goal });
+    while (run === agentRun) {
+      showProposal(state);
+      agentApprove.hidden = true;
+      if (state.status !== "waiting") break;
+      agentStatus.textContent = "Running automatically. " + agentStatus.textContent;
+      state = await post(`/api/agent/${state.id}/advance`, { step: state.step });
+      await loadLog().catch(() => {});
+    }
+  } catch (error) {
+    if (run === agentRun) {
+      agentStatus.textContent = "Agent stopped.";
+      showError(error.message);
+    }
+  } finally {
+    if (run === agentRun) {
+      agentButton.disabled = false;
+      await loadLog().catch((error) => showError(error.message));
+    }
+  }
 });
 
 agentApprove.addEventListener("click", () => {
@@ -92,3 +125,4 @@ stopButton.addEventListener("click", () => {
   agentButton.disabled = false;
   agentStatus.textContent = "Agent stopped.";
 });
+
