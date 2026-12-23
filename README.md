@@ -259,3 +259,17 @@ click **Research with AI**. Seiryn searches once, reads up to two selected
 result links and summarizes the excerpts with source URLs using local Ollama.
 Emergency Stop cancels further research. Search queries are sent to Bing and
 selected public sites are visited. Form submission remains a separate action.
+
+## Batch 12 — Research to Notepad
+
+With Ollama running and the Batch 11 Chromium installation complete, enter
+`Search for PostgreSQL documentation, summarize it, then type the summary into Notepad.`
+in the main message box and click **Plan & run**. You can also enter a query
+under **Browser tools** and click **Research → Notepad**.
+
+Seiryn searches Bing, reads selected public sources, summarizes locally and
+types a short plain-text note with one source URL into a confirmed blank
+Notepad tab. The note is limited to 500 ASCII characters. The full source
+list is shown in the browser panel when using its button. Seiryn stops if
+no usable source or blank tab can be verified. Inspect Notepad if typing
+is interrupted. Emergency Stop cancels further work.
