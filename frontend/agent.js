@@ -11,6 +11,14 @@ let proposal = null;
 let agentRun = 0; // changes on start and stop, so late replies are ignored
 
 function showProposal(state) {
+  if (state.status === "fallback") {
+    agentStatus.textContent = state.message;
+    agentView.hidden = true;
+    agentApprove.hidden = true;
+    plan = state.plan; // shown and approved in the PC action panel
+    showPlan();
+    return;
+  }
   proposal = state;
   agentImage.src = `data:image/png;base64,${state.image}`;
   agentView.hidden = false;

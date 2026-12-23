@@ -46,7 +46,7 @@ def typed(pc):
 
 def test_demo_needs_approval_for_each_step(client, pc):
     proposal = plan(client).json()
-    assert [a["kind"] for a in proposal["actions"]] == ["open_notepad", "type"]
+    assert [a["kind"] for a in proposal["actions"]] == ["open_app", "type"]
     assert pc.mock_calls == []  # planning does nothing
 
     assert approve(client, proposal["id"], 1).status_code == 409  # no skipping

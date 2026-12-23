@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 
-from backend import windows
+from backend import apps, windows
 
 COUNTDOWN_SECONDS = 3  # time to place the mouse for manual mouse actions
 HANDOFF_SECONDS = 10  # longest wait for the target window to come forward
@@ -22,7 +22,7 @@ ALLOWED_KEYS = {
     "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+s",
 }
 HELP = (
-    "I understand: open notepad | type <text> | press ctrl+s | "
+    "I understand: open notepad (or calculator, paint) | type <text> | press ctrl+s | "
     "move mouse to 500, 300 | click at 500, 300 | right click at 500, 300 | "
     "double click at 500, 300 | scroll down 3. Join steps with 'and' or 'then'."
 )
@@ -67,20 +67,21 @@ def parse(request):
     # Typing right after opening Notepad must only ever go into Notepad.
     target = None
     for action in actions:
-        if action["kind"] == "open_notepad":
-            target = NOTEPAD
+        if action["kind"] == "open_app":
+            target = apps.APPS[action["app"]][1]
         elif action["kind"] in ("click", "move"):
             target = None
         elif action["kind"] in ("type", "press") and target:
             action["window"] = target
-            action["label"] += " (only into Notepad)"
+            action["label"] += f" (only into {app_title(target)})"
     return actions
 
 
 def _parse_one(command):
     command = command.lower()
-    if command == "open notepad":
-        return {"kind": "open_notepad", "label": "Open Notepad"}
+    match = re.fullmatch(r"open\s+(\S+)", command)
+    if match and match[1] in apps.APPS:
+        return open_app_action(match[1])
 
     match = re.fullmatch(r"press\s+(\S+)", command)
     if match and match[1] in ALLOWED_KEYS:
@@ -110,6 +111,16 @@ def _parse_one(command):
                     "label": f"Scroll {match[1]} {amount} (where the mouse is)"}
 
     raise ControlError(f"I can't do '{command}'. {HELP}")
+
+
+def app_title(process):
+    return process.removesuffix(".exe").removesuffix("app").title()
+
+
+def open_app_action(name):
+    if not isinstance(name, str) or name not in apps.APPS:
+        raise ControlError(f"Only these apps can be opened: {', '.join(apps.APPS)}.")
+    return {"kind": "open_app", "app": name, "label": f"Open {name.title()}"}
 
 
 def check_text(text):
@@ -267,18 +278,19 @@ def check_window(target, stage):
     return window
 
 
-def wait_for_window(target, stage):
-    """Wait for the target to come forward. Notepad is brought forward for you."""
+def wait_for_window(target, stage, handle=None):
+    """Wait for the target window, bringing it forward when we can."""
     deadline = time.monotonic() + HANDOFF_SECONDS
     focused = False
     while True:
         _check_stop()
         window = active_window()
-        if is_allowed(window, target):
+        if is_allowed(window, target) and (not handle or window.get("handle") == handle):
             break
         # Try only until it works once, so we never keep fighting the user.
-        if target == NOTEPAD and not focused:
-            focused = focus_process(NOTEPAD)
+        approved = {process for _, process in apps.APPS.values()}
+        if (handle or target in approved) and not focused:
+            focused = focus_window(handle) if handle else focus_process(target)
             if focused:
                 continue
         if time.monotonic() >= deadline:
@@ -286,7 +298,13 @@ def wait_for_window(target, stage):
         stop_event.wait(0.25)
     if stop_event.wait(FOCUS_SETTLE_SECONDS):
         raise Stopped("Stopped.")
-    return check_window(target, stage)
+    window = check_window(target, stage)
+    if handle and window.get("handle") != handle:
+        raise ControlError(
+            f"Stopped: a different window of this program is in front {stage}. "
+            f"Detected {describe(window)}."
+        )
+    return window
 
 
 def _execute(action):
@@ -300,10 +318,11 @@ def _execute(action):
     if action.get("workflow"):
         return _notepad_step(action)
 
-    if kind == "open_notepad":
-        subprocess.Popen([NOTEPAD])
+    if kind == "open_app":
+        command, process = apps.APPS[action["app"]]  # never a model-supplied command
+        subprocess.Popen([command])
         try:
-            wait_for_window(NOTEPAD, "after opening Notepad")
+            wait_for_window(process, "after opening " + action["app"])
         except Stopped:
             raise
         except ControlError:
@@ -313,7 +332,8 @@ def _execute(action):
     gui = _gui()
     target, window = action.get("window"), None
     if target or kind in ("type", "press"):
-        window = wait_for_window(target, "before " + ("typing" if kind == "type" else kind))
+        stage = "before " + ("typing" if kind == "type" else kind)
+        window = wait_for_window(target, stage, action.get("handle"))
         target = window["process"]  # stay with this program from here on
     elif stop_event.wait(COUNTDOWN_SECONDS):
         raise Stopped("Stopped.")
@@ -347,7 +367,7 @@ def _execute(action):
 
 def _notepad_step(action):
     """The guided "open Notepad and type" workflow."""
-    if action["kind"] == "open_notepad":
+    if action["kind"] == "open_app":
         subprocess.Popen([NOTEPAD])
         return bring_notepad_forward()
 

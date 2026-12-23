@@ -38,7 +38,7 @@ Demo: `Open Notepad and type Hello from Seiryn.`
 
 | Command | Example |
 | --- | --- |
-| Open Notepad | `open notepad` |
+| Open an app | `open notepad`, `open calculator`, `open paint` |
 | Type one line | `type Hello` (must be the last step) |
 | Press keys | `press ctrl+s` (also enter, tab, esc, backspace, ctrl+a/c/v/x/z) |
 | Move or click | `move mouse to 500, 300`, `click at 500, 300`, `right click at 500, 300`, `double click at 500, 300` |
@@ -60,8 +60,19 @@ Safety notes:
 
 ## AI agent (experimental)
 
-The model looks at your screen and suggests **one action at a time**: open
-Notepad, click, type, scroll or wait. You approve each one.
+Describe a task and click **AI agent**. The model looks at your screen and
+suggests **one action at a time**: open an approved app, click, type, scroll or
+wait. You approve each one, then it looks again.
+
+- **Approved apps:** Notepad, Calculator, Paint (list in `backend/apps.py`).
+- **Never acted in:** Command Prompt, PowerShell, Windows Terminal, Registry Editor.
+- **Another program:** switch to its window within 10 seconds of clicking
+  **AI agent**. After that, Seiryn brings that same window back for each step.
+- **Fallback:** if Ollama fails on the first step, and your request is also a
+  fixed command (for example `open paint`), those steps are offered for approval.
+- Calculator is recognised by its English window title.
+
+Try: `What is 25 times 4? Use the calculator.`
 
 Demo (guided, no AI model needed):
 

@@ -2,6 +2,8 @@
 import ctypes
 from ctypes import wintypes
 
+from backend import apps
+
 
 def _libraries():
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -50,7 +52,8 @@ def _describe(user32, kernel32, handle):
         if kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
             name = path.value.rsplit("\\", 1)[-1].lower()
         kernel32.CloseHandle(process)
-    return {"title": title.value, "process": name, "handle": handle}
+    return {"title": title.value, "process": apps.identify(name, title.value),
+            "handle": handle}
 
 
 def foreground():

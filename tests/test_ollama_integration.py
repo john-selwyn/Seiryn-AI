@@ -25,7 +25,7 @@ UNION = {"anyOf": [
      "properties": {"action": {"type": "string", "enum": [kind]},
                     "reason": {"type": "string"}},
      "required": ["action", "reason"]}
-    for kind in ("open_notepad", "done")
+    for kind in ("wait", "done")
 ]}
 
 
@@ -36,7 +36,7 @@ def ask(schema):
     image.save(buffer, format="PNG")
     return ollama_client.chat([{
         "role": "user",
-        "content": 'Reply with one JSON object only: {"action": "open_notepad", "reason": "..."}',
+        "content": 'Reply with one JSON object only: {"action": "open_app", "app": "notepad", "reason": "..."}',
         "images": [base64.b64encode(buffer.getvalue()).decode("ascii")],
     }], schema=schema)
 

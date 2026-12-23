@@ -11,7 +11,7 @@ from tests.test_control import pc  # noqa: F401
 from backend import screenshot
 
 GRAMMAR = "Unexpected empty grammar stack after accepting piece: 8 (23)"
-GOOD = json.dumps({"action": "open_notepad", "reason": "ok"})
+GOOD = json.dumps({"action": "open_app", "app": "notepad", "reason": "ok"})
 
 
 def reply(status, body):
