@@ -8,7 +8,7 @@ import re
 import threading
 import uuid
 
-from backend import apps, calculator, control, ollama_client, screenshot
+from backend import apps, calculator, control, ollama_client, screenshot, workflows
 
 MAX_STEPS = 8
 SETTLE_SECONDS = 1.5  # let the screen update before looking again
@@ -266,7 +266,7 @@ def _state(session, status, action, message):
     _check_current(session)
     session["pending"] = action
     return {
-        "id": session["id"], "step": len(session["history"]), "max_steps": 2,
+        "id": session["id"], "step": len(session["history"]), "max_steps": 4 if session.get("recipe") else 2,
         "status": status, "action": action, "reason": "Taken from your request.",
         "message": message, "image": image, "image_size": image_size,
         "rejected": [], "schema_error": None, "check": session["check"],
@@ -292,10 +292,11 @@ def _open_notepad(session, text, log):
 
 def _open_calculator(session, log):
     """The request names Calculator, so open and focus it without asking."""
-    _run(session, {"kind": "open_app", "app": "calculator", "launch": True,
+    window = _run(session, {"kind": "open_app", "app": "calculator", "launch": True,
                    "label": "Open Calculator"}, log)
     session["history"].append("Open Calculator")
     session["target"] = apps.APPS["calculator"][1]
+    return window
 
 
 def _finish_notepad(session, result):
@@ -520,6 +521,38 @@ def _end(session):
             _session = None
 
 
+def _start_recipe(session, expression, log):
+    """Open Calculator and prepare the validated first action."""
+    session["recipe"] = expression
+    window = _open_calculator(session, log)
+    action = {"kind": "calculate", "text": expression,
+              "window": apps.APPS["calculator"][1], "handle": window.get("handle"),
+              "label": f"Calculate {expression} and verify the display"}
+    return _state(session, "waiting", action, f"Calculating {expression}.")
+
+
+def _recipe_after_calculation(session, action, result, log):
+    """Transfer only a verified result into a fresh Notepad window."""
+    if not _record_result(session, action, result):
+        state = _state(session, "unverified", None, session["check"])
+        _end(session)
+        return state
+    window = _run(session, {"kind": "open_app", "workflow": True,
+                            "label": "Open Notepad"}, log)
+    session["history"].append("Open Notepad")
+    existing = control.read_editor_text(window.get("handle"))
+    if existing is None or existing:
+        raise control.ControlError("Stopped: could not confirm a blank Notepad tab. "
+                                   "Open a blank tab and retry.")
+    text = result["result"].strip()
+    # A verified numeric display can contain grouping commas. Preserve the display.
+    control.check_text(text)
+    pending = {"kind": "type", "workflow": True, "text": text,
+               "handle": window.get("handle"), "window": control.NOTEPAD,
+               "label": f'Type "{text}" into Notepad'}
+    return _state(session, "waiting", pending, "Verified result ready for Notepad.")
+
+
 def start(goal, log, autonomous=False):
     global _session
     with _lock:
@@ -530,6 +563,17 @@ def start(goal, log, autonomous=False):
                    "verified": set(), "calculator": wants_calculator(goal),
                    "autonomous": autonomous}
         _session = session
+    if autonomous:
+        try:
+            expression = workflows.calculation_to_notepad(goal)
+            if expression:
+                return _start_recipe(session, expression, log)
+        except ValueError as error:
+            _end(session)
+            raise control.ControlError(str(error)) from error
+        except control.ControlError:
+            _end(session)
+            raise
     text = notepad_text(goal)
     if text is None and not session["calculator"]:
         # Bring an explicitly named approved app forward for automatic tasks.
@@ -609,6 +653,8 @@ def approve(session_id, step, log, automatic=False):
         session["history"].append(action["label"])
         session["last_action"] = _action_key(action)
         session["last_frame"] = session.get("proposal_frame")
+        if session.get("recipe") and action["kind"] == "calculate":
+            return _recipe_after_calculation(session, action, result, log)
         if action.get("workflow"):
             return _finish_notepad(session, result)
         if action["kind"] == "calculate":
