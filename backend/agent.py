@@ -236,8 +236,28 @@ def _run(session, action, log):
     """Run one action through control, so stop, logging and fail-safe apply."""
     with _lock:
         _check_current(session)
+        if session.get("autonomous"):
+            _check_auto_action(action)
+            action = {**action, "autonomous": True}
         plan = control.load_plan([action])
-    return control.run_step(plan["id"], 0, log)
+    return control.run_step(plan["id"], 0, log, reset_stop=False)
+
+
+def _check_auto_action(action):
+    """Automatic input is limited to the existing approved applications."""
+    kind = action["kind"]
+    if kind == "open_app":
+        if action.get("app") in apps.APPS or action.get("workflow"):
+            return
+    elif kind == "wait":
+        return
+    elif kind in ("click", "type", "scroll", "calculate"):
+        approved = {process for _, process in apps.APPS.values()}
+        if action.get("window") in approved and action["window"] not in apps.BLOCKED:
+            return
+    raise control.ControlError(
+        "Autonomous mode stopped: this action is outside the approved applications."
+    )
 
 
 def _state(session, status, action, message):
@@ -267,7 +287,7 @@ def _open_notepad(session, text, log):
               "handle": window.get("handle"), "window": control.NOTEPAD,
               "label": f'Type "{text}" into Notepad'}
     return _state(session, "waiting", action,
-                  f"Notepad is open. Approve to type \"{text}\".{note}")
+                  f"Notepad is open. Ready to type \"{text}\".{note}")
 
 
 def _open_calculator(session, log):
@@ -500,17 +520,32 @@ def _end(session):
             _session = None
 
 
-def start(goal, log):
+def start(goal, log, autonomous=False):
     global _session
     with _lock:
         control.stop()  # cancel any older plan
         control.stop_event.clear()
         session = {"id": uuid.uuid4().hex, "goal": goal, "history": [], "pending": None,
                    "target": None, "input_window": None, "check": None,
-                   "verified": set(), "calculator": wants_calculator(goal)}
+                   "verified": set(), "calculator": wants_calculator(goal),
+                   "autonomous": autonomous}
         _session = session
     text = notepad_text(goal)
     if text is None and not session["calculator"]:
+        # Bring an explicitly named approved app forward for automatic tasks.
+        named = [name for name in apps.APPS if re.search(rf"\b{name}\b", goal, re.I)]
+        if (autonomous and len(named) == 1
+                and re.search(r"\b(open|launch|in|use|using)\b", goal, re.I)):
+            name = named[0]
+            try:
+                _run(session, {"kind": "open_app", "app": name, "launch": True,
+                               "label": f"Open {name.title()}"}, log)
+                session["history"].append(f"Open {name.title()}")
+                session["target"] = apps.APPS[name][1]
+            except Exception:
+                _end(session)
+                raise
+            return _guarded(session, SETTLE_SECONDS)
         return _first_step(session)
     if text is None:
         try:
@@ -558,10 +593,12 @@ def _fallback(goal, reason):
                        "commands instead; approve each step below."}
 
 
-def approve(session_id, step, log):
+def approve(session_id, step, log, automatic=False):
     """Run the proposal the user approved, then check the result."""
     with _lock:
         session = _session
+        if automatic and (not session or not session.get("autonomous")):
+            raise control.ControlError("This task was not started in autonomous mode.")
         if (not session or session["id"] != session_id
                 or len(session["history"]) != step or not session["pending"]):
             raise control.ControlError("That step is no longer active.")
@@ -595,4 +632,5 @@ def stop():
     with _lock:
         _session = None
         control.stop()
+
 
