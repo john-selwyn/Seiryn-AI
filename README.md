@@ -286,3 +286,17 @@ The separate Seiryn Chromium window displays a blue pointer during link
 navigation. Autonomous desktop clicks move the Windows pointer before
 clicking and recheck the target after movement. Emergency Stop and target
 checks remain enabled. This does not control your existing Edge session.
+
+## Batch 14 — Task routing and progress
+
+Enter a task in the main message box and click **Plan & run**.
+Explicit arithmetic, app launches and research requests are routed to
+dedicated tools. For example, try `What is 25 times 4?`,
+`Open Paint`, or `Research PostgreSQL, open Notepad and write a summary.`
+Other desktop tasks use the existing visual planner and its bounded recovery.
+
+The agent panel displays research and execution stages while the request
+runs. Existing desktop actions still show their own step and verification
+status. Research-to-Notepad requires a visited source and a confirmed blank
+tab. Emergency Stop cancels further work. A model request already in flight
+may continue on Ollama until it returns.

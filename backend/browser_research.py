@@ -4,7 +4,7 @@ import json
 import time
 from urllib.parse import urlsplit
 
-from backend import ollama_client, web_browser
+from backend import ollama_client, web_browser, task_progress
 
 _task = None
 LINK_SCHEMA = {
@@ -40,6 +40,7 @@ async def research(query):
     _task = current
     try:
         started = time.perf_counter()
+        task_progress.report("Searching the web")
         results = await web_browser.worker.act("search", query)
         organic = results.get("results", [])
         pages = []
@@ -63,11 +64,13 @@ async def research(query):
                 'Return JSON {"links":[0,1]} using only listed indexes.\n'
                 f"Research query: {query}\nLinks: {json.dumps(listing)}"
             )
+            task_progress.report("Selecting sources")
             answer = await asyncio.to_thread(ollama_client.chat,
                         [{"role": "user", "content": prompt}], LINK_SCHEMA)
             indexes = selected_links(answer, links)
             action = "navigate"
         for index in indexes:
+            task_progress.report("Reading source " + str(indexes.index(index) + 1))
             try:
                 value = str(index) if action == "visit" else links[index]["url"]
                 page = await web_browser.worker.act(action, value)
@@ -82,6 +85,7 @@ async def research(query):
             "and cite source URLs. State when evidence is insufficient.\n"
             f"Query: {query}\nPages: {json.dumps(pages)}"
         )
+        task_progress.report("Summarizing sources")
         summary = await asyncio.to_thread(ollama_client.chat, [{"role": "user", "content": prompt}])
         return {"summary": summary, "sources": [p["url"] for p in pages],
                 "elapsed_seconds": round(time.perf_counter() - started, 1)}

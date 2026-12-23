@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import agent, control, database, ollama_client, screenshot, web_browser, browser_research, unified
+from backend import agent, control, database, ollama_client, screenshot, web_browser, browser_research, unified, task_router, task_progress
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -240,13 +240,43 @@ def start_autonomous_agent(body: AgentRequest):
     return state
 
 
+class PlannedRequest(AgentRequest):
+    run_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9-]{1,64}$")
+
+
+class ProgressRequest(BaseModel):
+    run_id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,64}$")
+
+
+@app.post("/api/agent/progress", dependencies=[Depends(require_app_header)])
+def task_progress_status(body: ProgressRequest):
+    return task_progress.get(body.run_id)
+
+
 @app.post("/api/agent/planned/start", dependencies=[Depends(require_app_header)])
-async def start_planned_agent(body: AgentRequest):
-    query = unified.parse_task(body.goal)
-    if query:
-        result = await research_notepad_task(ResearchRequest(query=query))
-        return {**result, "status": "unified_done", "result_status": result["status"]}
-    return await asyncio.to_thread(run_agent, agent.start, body.goal, database.log_action, True, True)
+async def start_planned_agent(body: PlannedRequest):
+    with task_progress.track(body.run_id):
+        kind, value = task_router.classify(body.goal)
+        if kind == "research_notepad":
+            result = await research_notepad_task(ResearchRequest(query=value))
+            return {**result, "status": "unified_done", "result_status": result["status"]}
+        if kind == "research":
+            result = await browser_research_task(ResearchRequest(query=value))
+            return {**result, "status": "tool_done", "message": result["summary"]}
+        if kind == "math":
+            expression, result = value
+            task_progress.report("Calculating")
+            return {"status": "tool_done", "message":
+                    f"{expression} = {task_router.format_number(result)}"}
+        if kind == "open_app":
+            task_progress.report("Opening " + value.title())
+            message = await asyncio.to_thread(run_agent, agent.open_only, value, database.log_action)
+            return {"status": "tool_done", "message": message}
+        if kind == "recipe":
+            task_progress.report("Starting verified calculation")
+            return await asyncio.to_thread(run_agent, agent.start, value, database.log_action, True, False)
+        task_progress.report("Planning desktop task")
+        return await asyncio.to_thread(run_agent, agent.start, body.goal, database.log_action, True, True)
 
 
 @app.post("/api/agent/{session_id}/advance", dependencies=[Depends(require_app_header)])
