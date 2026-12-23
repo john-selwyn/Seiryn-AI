@@ -74,6 +74,10 @@ wait. You approve each one, then it looks again.
 
 Try: `What is 25 times 4? Use the calculator.`
 
+A request that names Calculator (and no other app) opens or focuses it straight
+away, without approval. The model may then only propose a calculation, which you
+approve. Include "calculator" in the request to use this.
+
 **Calculator:** the `calculate` action clears the display, enters the sum, presses
 Equals, then copies the display (`Ctrl+C`) to check it. **This replaces whatever
 is on your clipboard.** Sums may use `+ -` or `* /`, not both at once. Use

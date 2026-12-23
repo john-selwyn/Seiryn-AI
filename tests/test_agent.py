@@ -25,6 +25,15 @@ def model(monkeypatch, pc):
     return answers
 
 
+def closed_notepad(pc):
+    """Start with only the desktop; Notepad comes forward once launched."""
+    def launch(command):
+        pc.window = {"title": "Untitled - Notepad", "process": "notepad.exe"}
+
+    pc.window = {"title": "Program Manager", "process": "explorer.exe"}
+    pc.popen.side_effect = launch
+
+
 def start(client):
     return client.post("/api/agent/start", headers=HEADERS, json={"goal": GOAL})
 
@@ -35,6 +44,7 @@ def approve(client, state):
 
 
 def test_demo(client, pc, model):
+    closed_notepad(pc)
     model.extend([OPEN, TYPE, DONE])
     first = start(client).json()
     assert first["status"] == "waiting"
@@ -87,6 +97,7 @@ def test_window_change_blocks_action(client, pc, model):
 
 
 def test_stop(client, pc, model):
+    closed_notepad(pc)
     model.append(OPEN)
     state = start(client).json()
     client.post("/api/actions/stop", headers=HEADERS)
@@ -104,8 +115,9 @@ def test_stop_while_model_is_thinking(client, pc, model, monkeypatch):
 
 
 def test_step_limit(client, pc, model, monkeypatch):
+    closed_notepad(pc)
     monkeypatch.setattr(agent, "MAX_STEPS", 1)
-    model.extend([OPEN, OPEN])
+    model.extend([OPEN, {"action": "wait", "seconds": 1, "reason": ""}])
     state = approve(client, start(client).json()).json()
     assert state["status"] == "limit" and state["action"] is None
 

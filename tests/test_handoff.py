@@ -1,6 +1,6 @@
 """Regression tests for the browser-to-Notepad handoff."""
 from backend import control
-from tests.test_agent import DONE, OPEN, TYPE, approve, model, start  # noqa: F401
+from tests.test_agent import DONE, OPEN, TYPE, approve, closed_notepad, model, start  # noqa: F401
 from tests.test_api import client  # noqa: F401
 from tests.test_control import HEADERS, pc, plan, typed  # noqa: F401
 from tests.test_control import approve as approve_plan
@@ -33,6 +33,7 @@ def test_agent_brings_notepad_forward(client, pc, model, monkeypatch):
 
 def test_title_containing_seiryn_is_still_notepad(client, pc, model):
     """Windows 11 Notepad shows the typed text in its title."""
+    closed_notepad(pc)
     def write(character):
         pc.window = {"title": "*Hello from Seiryn AI - Notepad", "process": "notepad.exe"}
 

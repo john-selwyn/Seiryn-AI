@@ -40,6 +40,34 @@ FIELDS = {
 }
 
 
+# When Calculator is already open for the task, only these can be proposed.
+CALCULATOR_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "action": {"type": "string", "enum": ["calculate", "done"]},
+        "text": {"type": "string"},
+        "reason": {"type": "string"},
+    },
+    "required": ["action", "reason"],
+}
+
+CALCULATOR_NOTE = """
+IMPORTANT: Calculator is ALREADY OPEN and in front. Do not open or click anything.
+Only two answers are allowed now:
+{"action": "calculate", "text": "25*4", "reason": "..."} with the sum from the task
+{"action": "done", "reason": "..."} only after the sum was calculated and verified"""
+
+
+def wants_calculator(goal):
+    """True for a free-text task that names Calculator and no other app."""
+    named = [name for name in apps.APPS if re.search(rf"\b{name}\b", goal, re.I)]
+    try:
+        control.parse(goal)
+        return False  # a fixed command such as "open calculator"
+    except control.ControlError:
+        return named == ["calculator"]
+
+
 def retry_schema(kind):
     """A flat schema for one action, with all of its fields required."""
     names = ["action", *FIELDS[kind], "reason"]
@@ -96,19 +124,34 @@ def _number(data, key, low, high):
     return value
 
 
-def validate(data, image_size, screen_size, window):
+def validate(data, image_size, screen_size, window, calculator_task=False,
+             calculated=False):
     """Turn the model's answer into a safe action (None means done)."""
     if not isinstance(data, dict):
         raise InvalidAnswer("The answer is not a JSON object.")
     kind = data.get("action")
 
+    if calculator_task:
+        if kind not in ("calculate", "type", "done"):
+            raise InvalidAnswer(
+                f"Calculator is already open, so '{kind}' is not allowed. Use calculate.")
+        if kind == "done" and not calculated:
+            raise InvalidAnswer("Nothing has been calculated yet. Use calculate.")
+        if kind != "done" and window["process"] != apps.APPS["calculator"][1]:
+            raise control.ControlError("Stopped: Calculator is no longer in front.")
+
     if kind == "done":
         return None
     if kind == "open_app":
         try:
-            return control.open_app_action(data.get("app"))
+            action = control.open_app_action(data.get("app"))
         except control.ControlError as error:
             raise InvalidAnswer(str(error))
+        if window["process"] == apps.APPS[action["app"]][1]:
+            raise InvalidAnswer(
+                f"{action['app'].title()} is already open and in front. Do not open it "
+                "or click its icon; choose the next step inside it.")
+        return action
     if kind == "wait":
         seconds = _number(data, "seconds", 1, 10)
         return {"kind": kind, "seconds": seconds, "label": f"Wait {seconds} seconds"}
@@ -220,6 +263,14 @@ def _open_notepad(session, text, log):
                   f"Notepad is open. Approve to type \"{text}\".{note}")
 
 
+def _open_calculator(session, log):
+    """The request names Calculator, so open and focus it without asking."""
+    _run(session, {"kind": "open_app", "app": "calculator", "launch": True,
+                   "label": "Open Calculator"}, log)
+    session["history"].append("Open Calculator")
+    session["target"] = apps.APPS["calculator"][1]
+
+
 def _finish_notepad(session, result):
     verified = result["verified"]
     message = {
@@ -310,9 +361,12 @@ def _observe(session, delay):
     prompt = PROMPT.format(goal=session["goal"], width=image_size[0],
                            height=image_size[1],
                            history="; ".join(session["history"]) or "none")
+    calculating = session["calculator"]
+    if calculating:
+        prompt += CALCULATOR_NOTE
     messages = [{"role": "user", "content": prompt, "images": [image]}]
     rejected = []  # shown in the panel
-    mode = {"schema": SCHEMA, "note": None}
+    mode = {"schema": CALCULATOR_SCHEMA if calculating else SCHEMA, "note": None}
     for attempt in (1, 2):
         answer = _ask(session, messages, mode)
         _check_current(session)  # the user may have stopped while it thought
@@ -320,7 +374,8 @@ def _observe(session, delay):
         data = None
         try:
             data = _parse(answer)
-            action = validate(data, image_size, screen_size, window)
+            action = validate(data, image_size, screen_size, window, calculating,
+                              bool(session["verified"]))
             break
         except InvalidAnswer as error:
             control.logger.info("model answer %d rejected: %s", attempt, error)
@@ -390,11 +445,18 @@ def start(goal, log):
         control.stop_event.clear()
         session = {"id": uuid.uuid4().hex, "goal": goal, "history": [], "pending": None,
                    "target": None, "input_window": None, "check": None,
-                   "verified": set()}
+                   "verified": set(), "calculator": wants_calculator(goal)}
         _session = session
     text = notepad_text(goal)
-    if text is None:
+    if text is None and not session["calculator"]:
         return _first_step(session)
+    if text is None:
+        try:
+            _open_calculator(session, log)
+        except Exception:
+            _end(session)
+            raise
+        return _guarded(session, SETTLE_SECONDS)
     try:
         return _open_notepad(session, text, log)
     except Exception:

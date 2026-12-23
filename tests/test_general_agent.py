@@ -14,14 +14,17 @@ OPEN_CALC = {"action": "open_app", "app": "calculator", "reason": "need it"}
 SUM = {"action": "type", "text": "5+7=", "reason": "add"}
 
 
-def start(client, goal="What is five plus seven? Use the calculator."):
+def start(client, goal="Work out five plus seven."):
     return client.post("/api/agent/start", headers=HEADERS, json={"goal": goal})
 
 
 def test_natural_language_calculator(client, pc, model, monkeypatch):
     monkeypatch.setattr(control, "clear_clipboard", lambda: True)
     monkeypatch.setattr(control, "read_clipboard", lambda: "12")
-    pc.window = CALC
+    def opened(command):
+        pc.window = CALC
+
+    pc.popen.side_effect = opened
     model.extend([OPEN_CALC, SUM, DONE])
     first = start(client).json()
     assert pc.mock_calls == []

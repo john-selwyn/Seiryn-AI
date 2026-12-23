@@ -223,36 +223,41 @@ def read_clipboard():
     return windows.read_clipboard()
 
 
-def bring_notepad_forward(handle=None):
-    """Put Notepad in front and wait until it is stable. No user action needed."""
+def bring_forward(process, handle=None):
+    """Put an approved app in front and wait until it is stable."""
+    name = app_title(process)
     deadline = time.monotonic() + HANDOFF_SECONDS
     tries, last, since = 0, None, 0
     while True:
         _check_stop()
         window = active_window()
-        in_front = window["process"] == NOTEPAD and (
+        in_front = window["process"] == process and (
             handle is None or window.get("handle") == handle)
         if in_front:
             if window != last:
                 last, since = window, time.monotonic()
             if time.monotonic() - since >= STABLE_SECONDS:
-                logger.info("Notepad is ready: %s", describe(window))
+                logger.info("%s is ready: %s", name, describe(window))
                 return window
         else:
             last = None
             if tries < ACTIVATION_TRIES:
-                if focus_window(handle) if handle else focus_process(NOTEPAD):
+                if focus_window(handle) if handle else focus_process(process):
                     tries += 1
-                    if active_window()["process"] == NOTEPAD:
+                    if active_window()["process"] == process:
                         continue
         if time.monotonic() >= deadline:
             raise ControlError(
-                "Stopped: Windows did not bring Notepad to the front (or it did not "
+                f"Stopped: Windows did not bring {name} to the front (or it did not "
                 f"stay there). Detected {describe(window)}. Nothing was typed. "
-                "Close any pop-up or full-screen app, check that Notepad is not "
+                f"Close any pop-up or full-screen app, check that {name} is not "
                 "running as Administrator, and try again."
             )
         stop_event.wait(0.25)
+
+
+def bring_notepad_forward(handle=None):
+    return bring_forward(NOTEPAD, handle)
 
 
 def describe(window):
@@ -325,6 +330,13 @@ def _execute(action):
 
     if action.get("workflow"):
         return _notepad_step(action)
+
+    if action.get("launch"):
+        command, process = apps.APPS[action["app"]]
+        if not focus_process(process):  # reuse a window that is already open
+            _check_stop()
+            subprocess.Popen([command])
+        return bring_forward(process)
 
     if kind == "open_app":
         command, process = apps.APPS[action["app"]]  # never a model-supplied command

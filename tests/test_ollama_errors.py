@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from backend import agent, ollama_client
-from tests.test_agent import approve, start  # noqa: F401
+from tests.test_agent import approve, closed_notepad, start  # noqa: F401
 from tests.test_api import client  # noqa: F401
 from tests.test_control import pc  # noqa: F401
 from backend import screenshot
@@ -47,6 +47,7 @@ def test_underlying_error_is_shown(client, ollama):
 
 @pytest.mark.parametrize("failure", [reply(500, {"error": GRAMMAR}), content("")])
 def test_grammar_failure_falls_back(client, pc, ollama, failure):
+    closed_notepad(pc)
     replies, sent = ollama
     replies.extend([failure, content(f"```json\n{GOOD}\n```")])
     state = start(client).json()
