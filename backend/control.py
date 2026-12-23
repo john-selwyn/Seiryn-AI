@@ -154,7 +154,7 @@ def stop():
         _plan = None
 
 
-def run_step(plan_id, step, log):
+def run_step(plan_id, step, log, reset_stop=True):
     """Run one approved step. `log(label, status)` records the result."""
     global _plan, _running
     with _lock:
@@ -164,7 +164,8 @@ def run_step(plan_id, step, log):
             raise ControlError("That plan is no longer active. Plan the action again.")
         action = _plan["actions"][step]
         _running = True
-        stop_event.clear()
+        if reset_stop:
+            stop_event.clear()
 
     status = "failed"
     try:
@@ -370,6 +371,14 @@ def _execute(action):
         if kind == "move":
             gui.moveTo(x, y, duration=0.3)
         else:
+            if action.get("autonomous"):
+                hit = windows.window_at_point(x, y)
+                if hit["process"] != target:
+                    raise ControlError(
+                        f"Stopped: click point belongs to {describe(hit)}, "
+                        f"outside the target {target}."
+                    )
+            _check_stop()
             gui.click(x=x, y=y, clicks=action["clicks"], button=action["button"])
     elif kind == "scroll":
         sign = 1 if action["direction"] == "up" else -1
@@ -447,3 +456,4 @@ def _calculate(action):
     result = shown.strip() if matched is not None else None
     return {**window, "verified": matched, "result": result,
             "expected": format(expected.normalize(), "f")}
+
