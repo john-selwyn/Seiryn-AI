@@ -113,3 +113,45 @@ def test_stop_blocks_next_planned_action(client, pc, replies):
     client.post("/api/actions/stop", headers=HEADERS)
     assert advance(client, state).status_code == 409
     assert typed(pc) == ""
+
+
+def test_explicit_open_hands_off_from_seiryn(client, pc, replies, monkeypatch):
+    from backend import control
+    answers, _ = replies
+    pc.window = {"title": "Seiryn AI - Microsoft Edge", "process": "msedge.exe"}
+    note = {"title": "Untitled - Notepad", "process": "notepad.exe", "handle": 6}
+    monkeypatch.setattr(control, "STABLE_SECONDS", 0)
+
+    def focus(process):
+        if process == "notepad.exe":
+            pc.window = note
+            return True
+        return False
+
+    monkeypatch.setattr(control, "focus_process", focus)
+    answers.extend([
+        {"steps": ["Open Notepad", "Type Hello"]},
+        {"action": "type", "text": "Hello", "reason": "enter text"},
+    ])
+    state = start_plan(client, "Open Notepad and type Hello").json()
+    assert state["status"] == "waiting"
+    assert state["window"]["process"] == "notepad.exe"
+    assert state["action"]["kind"] == "type"
+    pc.click.assert_not_called()
+    assert typed(pc) == ""
+
+
+def test_browser_input_retries_as_open_app(client, pc, replies):
+    answers, calls = replies
+    pc.window = {"title": "Seiryn AI - Microsoft Edge", "process": "msedge.exe"}
+    answers.extend([
+        {"steps": ["Type Hello in Notepad"]},
+        {"action": "type", "text": "Hello", "reason": "wrong window"},
+        {"action": "open_app", "app": "notepad", "reason": "open target"},
+    ])
+    state = start_plan(client, "Type Hello in Notepad").json()
+    assert state["status"] == "waiting"
+    assert state["action"]["kind"] == "open_app"
+    assert "not an approved app" in state["rejected"][0]["error"]
+    assert typed(pc) == ""
+    pc.click.assert_not_called()
