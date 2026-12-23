@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seiryn AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <h1>Seiryn AI</h1>
+    <button id="new-chat" type="button">+ New Chat</button>
+    <nav id="conversation-list" aria-label="Conversation history"></nav>
+    <section class="activity">
+      <h2>Agent activity</h2>
+      <p>Screen capture and PC actions run only when you click.</p>
+      <ul id="action-log"></ul>
+    </section>
+  </aside>
+
+  <main>
+    <div id="messages" aria-live="polite"></div>
+    <div id="error" role="alert" hidden></div>
+    <div id="preview" hidden>
+      <img id="preview-image" alt="Screenshot preview">
+      <div>
+        <button id="describe" type="button">Describe</button>
+        <button id="discard" type="button">Discard</button>
+      </div>
+    </div>
+    <div id="controls">
+      <div id="plan" hidden>
+        <ol id="plan-steps"></ol>
+        <p id="plan-status" role="status"></p>
+        <button id="approve" type="button"></button>
+      </div>
+      <div id="agent" hidden>
+        <p id="agent-status" role="status"></p>
+        <div id="agent-view" hidden>
+          <img id="agent-image" alt="Screen the AI looked at">
+          <span id="agent-marker" hidden></span>
+        </div>
+        <button id="agent-approve" type="button" hidden>Approve</button>
+      </div>
+      <button id="stop" type="button">Emergency stop</button>
+    </div>
+    <form id="chat-form">
+      <button id="capture" type="button">Capture screen</button>
+      <textarea id="input" rows="1" placeholder="Message Seiryn..." aria-label="Message"></textarea>
+      <button id="send" type="submit">Send</button>
+      <button id="plan-button" type="button">PC action</button>
+      <button id="agent-button" type="button">AI agent</button>
+      <button id="planned-button" type="button">Plan &amp; run</button>
+    </form>
+  </main>
+
+  <script src="/static/app.js"></script>
+  <script src="/static/actions.js"></script>
+  <script src="/static/agent.js"></script>
+</body>
+</html>
