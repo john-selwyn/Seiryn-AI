@@ -74,6 +74,11 @@ wait. You approve each one, then it looks again.
 
 Try: `What is 25 times 4? Use the calculator.`
 
+**Calculator:** the `calculate` action clears the display, enters the sum, presses
+Equals, then copies the display (`Ctrl+C`) to check it. **This replaces whatever
+is on your clipboard.** Sums may use `+ -` or `* /`, not both at once. Use
+Standard or Scientific mode on English number format.
+
 Demo (guided, no AI model needed):
 
 1. Type `Open Notepad and type Hello from Seiryn` and click **AI agent**.

@@ -40,6 +40,7 @@ function showProposal(state) {
   if (state.schema_error) {
     details += `\nStructured output failed, so it was asked without it: ${state.schema_error}`;
   }
+  if (state.check && state.check !== state.message) details = `\n${state.check}${details}`;
   state.rejected.forEach((attempt, index) => {
     details += `\nRejected answer ${index + 1}: ${attempt.answer}\nProblem: ${attempt.error}`;
   });

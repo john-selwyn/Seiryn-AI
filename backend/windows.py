@@ -26,6 +26,12 @@ def _libraries():
           ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
         (kernel32.CloseHandle, [wintypes.HANDLE], wintypes.BOOL),
         (kernel32.GetCurrentThreadId, [], wintypes.DWORD),
+        (user32.OpenClipboard, [wintypes.HWND], wintypes.BOOL),
+        (user32.EmptyClipboard, [], wintypes.BOOL),
+        (user32.GetClipboardData, [wintypes.UINT], wintypes.HANDLE),
+        (user32.CloseClipboard, [], wintypes.BOOL),
+        (kernel32.GlobalLock, [wintypes.HANDLE], ctypes.c_void_p),
+        (kernel32.GlobalUnlock, [wintypes.HANDLE], wintypes.BOOL),
         (user32.IsWindow, [wintypes.HWND], wintypes.BOOL),
         (user32.BringWindowToTop, [wintypes.HWND], wintypes.BOOL),
         (user32.AttachThreadInput, [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL], wintypes.BOOL),
@@ -144,3 +150,32 @@ def read_editor_text(handle):
     if send(0x000D, length + 1, ctypes.addressof(text)) is None:  # WM_GETTEXT
         return None
     return text.value
+
+
+def clear_clipboard():
+    """Empty the clipboard, so an old value cannot pass as a new result."""
+    user32, _ = _libraries()
+    if not user32.OpenClipboard(None):
+        return False
+    try:
+        return bool(user32.EmptyClipboard())
+    finally:
+        user32.CloseClipboard()
+
+
+def read_clipboard():
+    """Clipboard text, or None."""
+    user32, kernel32 = _libraries()
+    if not user32.OpenClipboard(None):
+        return None
+    try:
+        handle = user32.GetClipboardData(13)  # Unicode text
+        pointer = kernel32.GlobalLock(handle) if handle else None
+        if not pointer:
+            return None
+        try:
+            return ctypes.wstring_at(pointer)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()

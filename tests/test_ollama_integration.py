@@ -55,6 +55,11 @@ def test_flat_schema():
     check(ask(agent.SCHEMA))
 
 
+def test_retry_schema_requires_text():
+    """The schema used after a type action arrives without text."""
+    assert "text" in agent._parse(ask(agent.retry_schema("type")))
+
+
 @pytest.mark.xfail(reason="diagnostic only: the old union schema", strict=False)
 def test_union_schema():
     check(ask(UNION))

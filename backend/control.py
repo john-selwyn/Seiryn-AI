@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 
-from backend import apps, windows
+from backend import apps, calculator, windows
 
 COUNTDOWN_SECONDS = 3  # time to place the mouse for manual mouse actions
 HANDOFF_SECONDS = 10  # longest wait for the target window to come forward
@@ -215,6 +215,14 @@ def read_editor_text(handle):
     return windows.read_editor_text(handle)
 
 
+def clear_clipboard():
+    return windows.clear_clipboard()
+
+
+def read_clipboard():
+    return windows.read_clipboard()
+
+
 def bring_notepad_forward(handle=None):
     """Put Notepad in front and wait until it is stable. No user action needed."""
     deadline = time.monotonic() + HANDOFF_SECONDS
@@ -329,6 +337,9 @@ def _execute(action):
             pass  # it did open; the next step checks the window again
         return None
 
+    if kind == "calculate":
+        return _calculate(action)
+
     gui = _gui()
     target, window = action.get("window"), None
     if target or kind in ("type", "press"):
@@ -390,3 +401,37 @@ def _notepad_step(action):
     if before is not None and after is not None:
         verified = after.count(text) > before.count(text)
     return {**window, "verified": verified}
+
+
+def _calculate(action):
+    """Enter a checked sum, press Equals, then copy the display to verify it."""
+    expression, expected = calculator.parse(action["text"])
+    target, handle = action["window"], action.get("handle")
+    window = wait_for_window(target, "before calculating", handle)
+    gui = _gui()
+
+    def check():
+        _check_stop()
+        now = active_window()
+        if not is_allowed(now, target) or (handle and now.get("handle") != handle):
+            raise ControlError(f"Stopped: {describe(now)} came to the front.")
+
+    check()
+    gui.press("esc")  # clear any earlier sum
+    for character in expression + "=":
+        check()
+        gui.write(character)
+    if stop_event.wait(FOCUS_SETTLE_SECONDS):
+        raise Stopped("Stopped.")
+    check()
+    matched = None
+    if clear_clipboard():
+        gui.hotkey("ctrl", "c")
+        if stop_event.wait(FOCUS_SETTLE_SECONDS):
+            raise Stopped("Stopped.")
+        shown = read_clipboard()
+        matched = calculator.matches(shown, expected)
+    # Only report the copied text when it is a number.
+    result = shown.strip() if matched is not None else None
+    return {**window, "verified": matched, "result": result,
+            "expected": format(expected.normalize(), "f")}

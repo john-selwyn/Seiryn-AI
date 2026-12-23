@@ -18,7 +18,9 @@ def start(client, goal="What is five plus seven? Use the calculator."):
     return client.post("/api/agent/start", headers=HEADERS, json={"goal": goal})
 
 
-def test_natural_language_calculator(client, pc, model):
+def test_natural_language_calculator(client, pc, model, monkeypatch):
+    monkeypatch.setattr(control, "clear_clipboard", lambda: True)
+    monkeypatch.setattr(control, "read_clipboard", lambda: "12")
     pc.window = CALC
     model.extend([OPEN_CALC, SUM, DONE])
     first = start(client).json()
@@ -57,6 +59,8 @@ def test_a_different_window_of_the_same_app_is_refused(client, pc, model, monkey
 
 
 def test_seen_window_is_brought_back(client, pc, model, monkeypatch):
+    monkeypatch.setattr(control, "clear_clipboard", lambda: True)
+    monkeypatch.setattr(control, "read_clipboard", lambda: "12")
     pc.window = CALC
     model.extend([SUM, DONE])
     state = start(client).json()
