@@ -187,6 +187,11 @@ def start_autonomous_agent(body: AgentRequest):
     return state
 
 
+@app.post("/api/agent/planned/start", dependencies=[Depends(require_app_header)])
+def start_planned_agent(body: AgentRequest):
+    return run_agent(agent.start, body.goal, database.log_action, True, True)
+
+
 @app.post("/api/agent/{session_id}/advance", dependencies=[Depends(require_app_header)])
 def advance_autonomous_agent(session_id: str, body: ApproveRequest):
     return run_agent(agent.approve, session_id, body.step, database.log_action, True)
