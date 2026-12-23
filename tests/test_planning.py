@@ -7,6 +7,7 @@ from backend import agent, ollama_client, planning, screenshot
 from tests.test_api import client  # noqa: F401
 from tests.test_control import HEADERS, pc, typed  # noqa: F401
 from tests.test_autonomous import advance
+from tests.test_notepad_workflow import desktop  # noqa: F401
 
 
 def start_plan(client, goal="Type Hello then type World in Notepad"):
@@ -133,7 +134,7 @@ def test_explicit_open_hands_off_from_seiryn(client, pc, replies, monkeypatch):
         {"steps": ["Open Notepad", "Type Hello"]},
         {"action": "type", "text": "Hello", "reason": "enter text"},
     ])
-    state = start_plan(client, "Open Notepad and type Hello").json()
+    state = start_plan(client, "Open Notepad and write a greeting").json()
     assert state["status"] == "waiting"
     assert state["window"]["process"] == "notepad.exe"
     assert state["action"]["kind"] == "type"
@@ -155,3 +156,13 @@ def test_browser_input_retries_as_open_app(client, pc, replies):
     assert "not an approved app" in state["rejected"][0]["error"]
     assert typed(pc) == ""
     pc.click.assert_not_called()
+
+
+def test_exact_notepad_task_uses_guided_typing(client, desktop):
+    state = start_plan(client, "Open Notepad and type Hello from Seiryn.").json()
+    assert state["action"]["kind"] == "type"
+    assert state["milestone_index"] == 1
+    result = advance(client, state).json()
+    assert result["status"] == "done"
+    assert typed(desktop) == "Hello from Seiryn"
+    desktop.click.assert_not_called()
