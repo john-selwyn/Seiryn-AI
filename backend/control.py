@@ -41,6 +41,11 @@ class Stopped(ControlError):
     pass
 
 
+class PreInputError(ControlError):
+    """A target check failed before any mouse or keyboard input was sent."""
+    pass
+
+
 def parse(request):
     """Turn a request into a list of actions using fixed rules (no AI guessing)."""
     rest = request.strip()
@@ -312,9 +317,12 @@ def wait_for_window(target, stage, handle=None):
         stop_event.wait(0.25)
     if stop_event.wait(FOCUS_SETTLE_SECONDS):
         raise Stopped("Stopped.")
-    window = check_window(target, stage)
+    try:
+        window = check_window(target, stage)
+    except ControlError as error:
+        raise PreInputError(str(error)) from error
     if handle and window.get("handle") != handle:
-        raise ControlError(
+        raise PreInputError(
             f"Stopped: a different window of this program is in front {stage}. "
             f"Detected {describe(window)}."
         )
@@ -373,8 +381,9 @@ def _execute(action):
         else:
             if action.get("autonomous"):
                 hit = windows.window_at_point(x, y)
-                if hit["process"] != target:
-                    raise ControlError(
+                if (hit["process"] != target or
+                        (action.get("handle") and hit.get("handle") != action["handle"])):
+                    raise PreInputError(
                         f"Stopped: click point belongs to {describe(hit)}, "
                         f"outside the target {target}."
                     )
