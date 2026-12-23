@@ -36,6 +36,12 @@ def init_db():
                 content TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS action_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
         """)
 
 
@@ -83,3 +89,19 @@ def save_exchange(conversation_id, user_text, reply):
             (conversation_id,),
         )
     return conversation_id
+
+
+def log_action(action, status):
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO action_log (action, status) VALUES (?, ?)", (action, status)
+        )
+
+
+def list_actions(limit=20):
+    """Newest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM action_log ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(row) for row in rows]
