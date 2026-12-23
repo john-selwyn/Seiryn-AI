@@ -28,6 +28,29 @@
         <button id="discard" type="button">Discard</button>
       </div>
     </div>
+    <details id="browser-panel">
+      <summary>Browser tools</summary>
+      <p>Opens a separate temporary Chromium session. Use public websites only.</p>
+      <div class="browser-fields">
+        <input id="browser-value" placeholder="URL, search, link or tab number" aria-label="Browser value">
+        <input id="browser-label" placeholder="Field or submit button label" aria-label="Field label">
+        <input id="browser-text" placeholder="Text to fill" aria-label="Field text">
+      </div>
+      <div class="browser-fields">
+        <button type="button" id="browser-research">Research with AI</button>
+        <button type="button" data-browser="navigate">Navigate</button>
+        <button type="button" data-browser="search">Search</button>
+        <button type="button" data-browser="follow">Follow link</button>
+        <button type="button" data-browser="new">New tab</button>
+        <button type="button" data-browser="tab">Switch tab</button>
+        <button type="button" data-browser="read">Read</button>
+        <button type="button" data-browser="fill">Fill field</button>
+        <button type="button" data-browser="prepare">Review submit</button>
+        <button type="button" id="browser-confirm" hidden>Confirm submission</button>
+        <button type="button" data-browser="close">Close browser</button>
+      </div>
+      <pre id="browser-output" role="status"></pre>
+    </details>
     <div id="controls">
       <div id="plan" hidden>
         <ol id="plan-steps"></ol>
@@ -57,5 +80,6 @@
   <script src="/static/app.js"></script>
   <script src="/static/actions.js"></script>
   <script src="/static/agent.js"></script>
+  <script src="/static/browser.js"></script>
 </body>
 </html>
