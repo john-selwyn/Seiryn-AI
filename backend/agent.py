@@ -8,7 +8,7 @@ import re
 import threading
 import uuid
 
-from backend import apps, calculator, control, ollama_client, screenshot, workflows, planning
+from backend import apps, calculator, control, ollama_client, screenshot, workflows, planning, task_progress
 
 MAX_STEPS = 8
 MAX_RECOVERIES = 2
@@ -235,6 +235,7 @@ def notepad_text(goal):
 
 def _run(session, action, log):
     """Run one action through control, so stop, logging and fail-safe apply."""
+    task_progress.report(action.get("label", "Running action"))
     with _lock:
         _check_current(session)
         if session.get("autonomous"):
@@ -829,3 +830,16 @@ def stop():
         control.stop()
 
 
+
+
+def open_only(name, log):
+    """Launch an allowlisted application without asking the model for a plan."""
+    if name not in apps.APPS:
+        raise control.ControlError("Unsupported application.")
+    session = reserve_unified("Open " + name)
+    try:
+        window = _run(session, {"kind": "open_app", "app": name, "launch": True,
+                                "label": "Open " + name.title()}, log)
+        return "Opened " + name.title() + " (" + window["process"] + ")."
+    finally:
+        release_unified(session)
