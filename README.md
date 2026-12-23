@@ -174,3 +174,19 @@ To test, open Paint and ask the agent to select a brush. Review each proposed
 action and stop if it repeats without progress. For automated checks, install
 requirements-dev.txt and run pytest as described above. Real Windows and Ollama
 behavior still requires a local test.
+
+
+## Automatic AI agent actions
+
+Clicking **AI agent** now authorizes the task once. Seiryn runs validated
+steps automatically, updates the panel, and stops on errors, repeated actions,
+completion, or the step limit. There is no per-step Approve button for this
+mode. **Emergency stop** cancels further steps. The separate **PC action**
+workflow still asks for approval.
+
+Automatic input is limited to the approved Notepad, Calculator and Paint
+programs. A named approved app can be brought forward automatically. Clicks
+are checked against the target program at the click position. These checks
+cannot determine whether every click is harmless. Use blank test documents,
+close sensitive windows and monitor the task. Calculator verification replaces
+the clipboard. Windows focus changes or model mistakes can still stop a task.
