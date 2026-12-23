@@ -6,6 +6,7 @@ const agentImage = document.getElementById("agent-image");
 const agentMarker = document.getElementById("agent-marker");
 const agentApprove = document.getElementById("agent-approve");
 const agentButton = document.getElementById("agent-button");
+const plannedButton = document.getElementById("planned-button");
 
 let proposal = null;
 let agentRun = 0; // changes on start and stop, so late replies are ignored
@@ -51,7 +52,13 @@ function showProposal(state) {
     details += `\nRejected answer ${index + 1}: ${attempt.answer}\nProblem: ${attempt.error}`;
   });
   // The Notepad workflow sends its own message.
-  agentStatus.textContent = (state.message || messages[state.status]) + details;
+  const planDetails = state.milestones
+    ? "\nTask plan:\n" + state.milestones.map((step, index) => {
+        const marker = index < state.milestone_index ? "✓" : index === state.milestone_index ? "→" : "·";
+        return `${marker} ${index + 1}. ${step}`;
+      }).join("\n")
+    : "";
+  agentStatus.textContent = (state.message || messages[state.status]) + planDetails + details;
   agentApprove.hidden = state.status !== "waiting";
 }
 
@@ -77,7 +84,7 @@ async function agentRequest(path, body, waitingText) {
 
 // One click authorizes the task. Each subsequent step still goes through
 // server-side validation and the same stop controls.
-agentButton.addEventListener("click", async () => {
+async function runAgent(planned = false) {
   const goal = input.value.trim();
   if (!goal) return showError("Type a task for the AI agent in the message box first.");
   const run = ++agentRun;
@@ -86,10 +93,11 @@ agentButton.addEventListener("click", async () => {
   agentView.hidden = true;
   agentApprove.hidden = true;
   agentButton.disabled = true;
-  agentStatus.textContent = "Starting autonomous task...";
+  plannedButton.disabled = true;
+  agentStatus.textContent = planned ? "Creating task plan..." : "Starting autonomous task...";
   showError("");
   try {
-    let state = await post("/api/agent/autonomous/start", { goal });
+    let state = await post(planned ? "/api/agent/planned/start" : "/api/agent/autonomous/start", { goal });
     while (run === agentRun) {
       showProposal(state);
       agentApprove.hidden = true;
@@ -106,10 +114,14 @@ agentButton.addEventListener("click", async () => {
   } finally {
     if (run === agentRun) {
       agentButton.disabled = false;
+      plannedButton.disabled = false;
       await loadLog().catch((error) => showError(error.message));
     }
   }
-});
+}
+
+agentButton.addEventListener("click", () => runAgent(false));
+plannedButton.addEventListener("click", () => runAgent(true));
 
 agentApprove.addEventListener("click", () => {
   agentView.hidden = true;
@@ -123,6 +135,7 @@ stopButton.addEventListener("click", () => {
   agentApprove.hidden = true;
   agentView.hidden = true;
   agentButton.disabled = false;
+  plannedButton.disabled = false;
   agentStatus.textContent = "Agent stopped.";
 });
 
