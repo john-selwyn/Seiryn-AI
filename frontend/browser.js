@@ -65,3 +65,21 @@ document.getElementById("browser-research").addEventListener("click", async () =
     if (run === browserRun) browserOutput.textContent = error.message;
   }
 });
+
+document.getElementById("browser-notepad").addEventListener("click", async () => {
+  const query = browserValue.value.trim();
+  if (!query) return;
+  const run = ++browserRun;
+  browserToken = "";
+  browserConfirm.hidden = true;
+  browserOutput.textContent = "Researching, then typing into a blank Notepad tab...";
+  try {
+    const result = await post("/api/browser/research-notepad", { query });
+    if (run === browserRun) {
+      browserOutput.textContent = result.message + "\n\nNote\n" + result.note +
+        "\nSources\n" + result.sources.join("\n");
+    }
+  } catch (error) {
+    if (run === browserRun) browserOutput.textContent = error.message;
+  }
+});
