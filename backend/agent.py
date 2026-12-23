@@ -11,6 +11,7 @@ import uuid
 from backend import apps, calculator, control, ollama_client, screenshot, workflows, planning
 
 MAX_STEPS = 8
+MAX_RECOVERIES = 2
 SETTLE_SECONDS = 1.5  # let the screen update before looking again
 
 # Deliberately flat: no unions, conditions or limits, which can upset the
@@ -437,6 +438,9 @@ def _observe(session, delay):
     if session.get("milestones"):
         prompt += ("\nIf the current window is not an approved app, first use open_app "
                    "to open Notepad, Calculator or Paint. Never type or click in Seiryn.")
+    if session.get("recovery_note"):
+        prompt += ("\nRecovery information: " + session["recovery_note"] +
+                   " Do not repeat a failed action on an unchanged screen.")
     if calculating:
         prompt += CALCULATOR_NOTE
     messages = [{"role": "user", "content": prompt, "images": [image]}]
@@ -457,6 +461,11 @@ def _observe(session, delay):
                                     "Open the requested app with open_app first.")
             action = validate(data, image_size, screen_size, window, calculating,
                               bool(session["verified"]))
+            failed = session.get("failed_proposal")
+            if (action and failed and failed["frame"] == frame
+                    and failed["key"] == _action_key(action)):
+                raise InvalidAnswer("The previous attempt failed on this unchanged screen. "
+                                    "Choose a different safe action or stop.")
             already_verified = (action and action["kind"] == "calculate"
                                 and action["text"] in session["verified"])
             if (action and not already_verified
@@ -527,6 +536,7 @@ def _observe(session, delay):
         "max_steps": 12 if session.get("milestones") else MAX_STEPS,
         "milestones": session.get("milestones"),
         "milestone_index": session.get("milestone_index"),
+        "recovery_note": session.get("recovery_note"),
         "status": status, "action": action,
         "reason": str(data.get("reason", ""))[:300],
         "rejected": rejected, "schema_error": mode["note"], "message": completion_message,
@@ -708,6 +718,26 @@ def _fallback(goal, reason):
                        "commands instead; approve each step below."}
 
 
+def _recover_before_input(session, action, error):
+    """Re-observe after a proven pre-input failure. Never replay the action."""
+    _check_current(session)
+    if (not session.get("autonomous") or not session.get("milestones")
+            or action["kind"] not in ("click", "type", "scroll", "calculate")
+            or action.get("workflow")):
+        raise error
+    count = session.get("recovery_count", 0)
+    if count >= MAX_RECOVERIES:
+        raise control.ControlError("Recovery limit reached. No further input was sent "
+                                   "for this step. " + str(error)) from error
+    session["recovery_count"] = count + 1
+    session["failed_proposal"] = {"key": _action_key(action),
+                                  "frame": session.get("proposal_frame")}
+    session["recovery_note"] = (f"Recovery {count + 1}/{MAX_RECOVERIES}: {error} "
+                                "Checking the screen for a different safe action.")
+    control.logger.info("%s", session["recovery_note"])
+    return _guarded(session, SETTLE_SECONDS)
+
+
 def approve(session_id, step, log, automatic=False):
     """Run the proposal the user approved, then check the result."""
     with _lock:
@@ -719,7 +749,12 @@ def approve(session_id, step, log, automatic=False):
             raise control.ControlError("That step is no longer active.")
         action, session["pending"] = session["pending"], None  # single use
     try:
-        result = _run(session, action, log)
+        try:
+            result = _run(session, action, log)
+        except control.PreInputError as error:
+            return _recover_before_input(session, action, error)
+        session.pop("recovery_note", None)
+        session.pop("failed_proposal", None)
         session["input_window"] = result
         session["history"].append(action["label"])
         session["last_action"] = _action_key(action)
