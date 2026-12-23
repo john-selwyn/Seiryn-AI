@@ -601,8 +601,7 @@ def _recipe_after_calculation(session, action, result, log):
 def start(goal, log, autonomous=False, planned=False):
     global _session
     with _lock:
-        control.stop()  # cancel any older plan
-        control.stop_event.clear()
+        control.prepare_task()
         session = {"id": uuid.uuid4().hex, "goal": goal, "history": [], "pending": None,
                    "target": None, "input_window": None, "check": None,
                    "verified": set(), "calculator": wants_calculator(goal),
@@ -777,6 +776,50 @@ def approve(session_id, step, log, automatic=False):
     elif action.get("window"):
         session["target"] = action["window"]
     return _guarded(session, SETTLE_SECONDS)
+
+
+def reserve_unified(goal):
+    """Reserve the desktop session before asynchronous research begins."""
+    global _session
+    with _lock:
+        control.prepare_task()
+        session = {"id": uuid.uuid4().hex, "goal": goal, "history": [],
+                   "pending": None, "target": None, "input_window": None,
+                   "check": None, "verified": set(), "autonomous": True}
+        _session = session
+        return session
+
+
+def check_reserved(session):
+    with _lock:
+        _check_current(session)
+
+
+def deliver_unified_note(session, text, log):
+    """Type only into a confirmed blank Notepad window, then verify the text."""
+    control.check_text(text)
+    window = _run(session, {"kind": "open_app", "workflow": True,
+                            "label": "Open Notepad"}, log)
+    session["history"].append("Open Notepad")
+    existing = control.read_editor_text(window.get("handle"))
+    if existing is None or existing:
+        raise control.ControlError("Could not confirm a blank Notepad tab. Nothing was typed.")
+    session["pending"] = {"kind": "type", "workflow": True, "text": text,
+                          "handle": window.get("handle"), "window": control.NOTEPAD,
+                          "label": "Type research summary into Notepad"}
+    return approve(session["id"], len(session["history"]), log, automatic=True)
+
+
+def release_unified(session):
+    cancel_unified(session)
+
+
+def cancel_unified(session):
+    global _session
+    with _lock:
+        if _session is session:
+            _session = None
+            control.stop()
 
 
 def stop():
