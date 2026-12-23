@@ -219,3 +219,14 @@ Try `Open Notepad and type Hello from Seiryn` or
 local model may misunderstand them. Use blank documents and watch the screen.
 Only the existing Notepad, Calculator and Paint controls are available.
 The ordinary **AI agent** and guided workflows remain available.
+
+## Batch 10 — Task recovery
+
+**Plan & run** can recheck the screen after a target check fails before any
+input is sent. It asks for a new validated action and allows at most two
+recoveries per task. The same failed action on an unchanged screen is rejected.
+Emergency Stop cancels recovery.
+
+Seiryn stops when input may already have been sent, including a failure partway
+through typing. Inspect the target before starting a new task. Guided Notepad
+workflows and application launches do not automatically retry.
