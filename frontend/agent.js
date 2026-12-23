@@ -97,9 +97,25 @@ async function runAgent(planned = false) {
   plannedButton.disabled = true;
   agentStatus.textContent = planned ? "Creating task plan..." : "Starting autonomous task...";
   showError("");
+  const runId = planned ? crypto.randomUUID() : null;
+  const poll = planned ? setInterval(async () => {
+    if (run !== agentRun) { clearInterval(poll); return; }
+    try {
+      const progress = await post("/api/agent/progress", { run_id: runId });
+      if (run === agentRun && progress.status === "running") {
+        agentStatus.textContent = progress.events.join("\n");
+      }
+    } catch (_) { /* Progress is optional. */ }
+  }, 1000) : null;
   try {
-    let state = await post(planned ? "/api/agent/planned/start" : "/api/agent/autonomous/start", { goal });
+    let state = await post(planned ? "/api/agent/planned/start" : "/api/agent/autonomous/start",
+      planned ? { goal, run_id: runId } : { goal });
+    if (poll) clearInterval(poll);
     while (run === agentRun) {
+      if (state.status === "tool_done") {
+        agentStatus.textContent = state.message + (state.sources ? "\nSources\n" + state.sources.join("\n") : "");
+        break;
+      }
       if (state.status === "unified_done") {
         agentStatus.textContent = state.message + "\nNote\n" + state.note +
           "\nSources\n" + state.sources.join("\n");
@@ -118,6 +134,7 @@ async function runAgent(planned = false) {
       showError(error.message);
     }
   } finally {
+    if (poll) clearInterval(poll);
     if (run === agentRun) {
       agentButton.disabled = false;
       plannedButton.disabled = false;
