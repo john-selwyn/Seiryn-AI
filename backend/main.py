@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import agent, control, database, ollama_client, screenshot, web_browser, browser_research
+from backend import agent, control, database, ollama_client, screenshot, web_browser, browser_research, unified
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -154,6 +155,7 @@ def approve_action(plan_id: str, body: ApproveRequest):
 @app.post("/api/actions/stop", dependencies=[Depends(require_app_header)])
 async def stop_actions():
     agent.stop()  # also cancels any PC action
+    unified.cancel()
     browser_research.cancel()
     await web_browser.worker.stop()
     return {"status": "stopped"}
@@ -169,6 +171,7 @@ class BrowserRequest(BaseModel):
 @app.post("/api/browser/action", dependencies=[Depends(require_app_header)])
 async def browser_action(body: BrowserRequest):
     if body.action == "close":
+        unified.cancel()
         browser_research.cancel()
     elif browser_research.running():
         raise HTTPException(409, "Browser research is running. Use Emergency Stop to cancel.")
@@ -190,6 +193,20 @@ async def browser_research_task(body: ResearchRequest):
         raise HTTPException(409, str(error))
     except ollama_client.OllamaError as error:
         raise HTTPException(error.status_code, str(error))
+
+
+@app.post("/api/browser/research-notepad", dependencies=[Depends(require_app_header)])
+async def research_notepad_task(body: ResearchRequest):
+    try:
+        return await unified.run(body.query, database.log_action)
+    except web_browser.BrowserError as error:
+        raise HTTPException(409, str(error))
+    except ollama_client.OllamaError as error:
+        raise HTTPException(error.status_code, str(error))
+    except control.ControlError as error:
+        raise HTTPException(409, str(error))
+    except screenshot.ScreenshotError as error:
+        raise HTTPException(500, str(error))
 
 
 class AgentRequest(BaseModel):
@@ -224,8 +241,12 @@ def start_autonomous_agent(body: AgentRequest):
 
 
 @app.post("/api/agent/planned/start", dependencies=[Depends(require_app_header)])
-def start_planned_agent(body: AgentRequest):
-    return run_agent(agent.start, body.goal, database.log_action, True, True)
+async def start_planned_agent(body: AgentRequest):
+    query = unified.parse_task(body.goal)
+    if query:
+        result = await research_notepad_task(ResearchRequest(query=query))
+        return {**result, "status": "unified_done", "result_status": result["status"]}
+    return await asyncio.to_thread(run_agent, agent.start, body.goal, database.log_action, True, True)
 
 
 @app.post("/api/agent/{session_id}/advance", dependencies=[Depends(require_app_header)])
