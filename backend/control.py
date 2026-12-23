@@ -390,14 +390,20 @@ def _execute(action):
         if kind == "move":
             gui.moveTo(x, y, duration=0.3)
         else:
+            def check_click_target():
+                if action.get("autonomous"):
+                    hit = windows.window_at_point(x, y)
+                    if (hit["process"] != target or
+                            (action.get("handle") and hit.get("handle") != action["handle"])):
+                        raise PreInputError(
+                            f"Stopped: click point belongs to {describe(hit)}, "
+                            f"outside the target {target}."
+                        )
+            check_click_target()
             if action.get("autonomous"):
-                hit = windows.window_at_point(x, y)
-                if (hit["process"] != target or
-                        (action.get("handle") and hit.get("handle") != action["handle"])):
-                    raise PreInputError(
-                        f"Stopped: click point belongs to {describe(hit)}, "
-                        f"outside the target {target}."
-                    )
+                gui.moveTo(x, y, duration=0.25)
+                _check_stop()
+                check_click_target()  # The window may have changed during movement.
             _check_stop()
             gui.click(x=x, y=y, clicks=action["clicks"], button=action["button"])
     elif kind == "scroll":
