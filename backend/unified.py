@@ -4,7 +4,7 @@ import re
 import unicodedata
 from urllib.parse import urlsplit
 
-from backend import agent, browser_research, control
+from backend import agent, browser_research, control, web_browser
 
 _task = None
 _session = None
@@ -28,6 +28,8 @@ def note_text(summary, sources):
         if not isinstance(url, str) or not url.isascii() or len(url) > 300:
             continue
         try:
+            if web_browser.is_bing_search(url):
+                continue
             parts = urlsplit(url)
             if parts.scheme in ("http", "https") and parts.hostname and not parts.username:
                 source = url
