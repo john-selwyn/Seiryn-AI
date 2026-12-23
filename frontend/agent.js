@@ -100,6 +100,11 @@ async function runAgent(planned = false) {
   try {
     let state = await post(planned ? "/api/agent/planned/start" : "/api/agent/autonomous/start", { goal });
     while (run === agentRun) {
+      if (state.status === "unified_done") {
+        agentStatus.textContent = state.message + "\nNote\n" + state.note +
+          "\nSources\n" + state.sources.join("\n");
+        break;
+      }
       showProposal(state);
       agentApprove.hidden = true;
       if (state.status !== "waiting") break;
