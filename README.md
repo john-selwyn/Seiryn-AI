@@ -156,3 +156,21 @@ reporting a problem. They can contain private text from window titles.
 - `backend/` - API, database and Ollama connection
 - `frontend/` - chat page (HTML, CSS, JavaScript)
 - `tests/` - automated tests (Ollama is mocked)
+
+
+## Batch 8: progress and completion checks
+
+For general model-driven tasks, Seiryn rejects an immediately repeated action
+when the captured screen is unchanged. It retries the suggestion once and
+stops if the model repeats it. A changed screen permits the same action again.
+
+When the model proposes finishing a general task, Seiryn asks for a separate
+visual assessment. If that check cannot confirm the visible result, the panel
+shows completion as unverified and offers no further action. Visual assessment
+can still be wrong; inspect the screen yourself. Guided Notepad and Calculator
+result checks retain their existing behavior.
+
+To test, open Paint and ask the agent to select a brush. Review each proposed
+action and stop if it repeats without progress. For automated checks, install
+requirements-dev.txt and run pytest as described above. Real Windows and Ollama
+behavior still requires a local test.
