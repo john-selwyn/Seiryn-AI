@@ -20,8 +20,12 @@ def model(monkeypatch, pc):
     monkeypatch.setattr(agent, "SETTLE_SECONDS", 0)
     monkeypatch.setattr(screenshot, "capture_for_agent",
                         lambda: ("IMG", (960, 540), (1920, 1080)))
-    monkeypatch.setattr(ollama_client, "chat",
-                        lambda messages, schema=None: json.dumps(answers.pop(0)))
+    def chat(messages, schema=None):
+        if messages[0]["content"].startswith("Check whether the task is complete"):
+            return json.dumps({"complete": True, "reason": "Result is visible."})
+        return json.dumps(answers.pop(0))
+
+    monkeypatch.setattr(ollama_client, "chat", chat)
     return answers
 
 
@@ -127,3 +131,4 @@ def test_agent_capture_size(monkeypatch):
     _, (width, height), screen = screenshot.capture_for_agent()
     assert width % 28 == 0 and height % 28 == 0 and width * height <= 1_000_000
     assert screen == (1920, 1200)
+
