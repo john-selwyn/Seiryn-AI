@@ -270,6 +270,8 @@ def _state(session, status, action, message):
         "status": status, "action": action, "reason": "Taken from your request.",
         "message": message, "image": image, "image_size": image_size,
         "rejected": [], "schema_error": None, "check": session["check"],
+        "milestones": session.get("milestones"),
+        "milestone_index": session.get("milestone_index"),
         "window": control.active_window(), "input_window": session["input_window"],
     }
 
@@ -597,6 +599,17 @@ def start(goal, log, autonomous=False, planned=False):
                    "autonomous": autonomous}
         _session = session
     if planned:
+        # This exact request has a reliable guided path. Notepad accepts typing
+        # directly, so a model-generated mouse click is unnecessary.
+        text = notepad_text(goal)
+        if text is not None:
+            session["milestones"] = ["Open Notepad", "Type the requested text"]
+            session["milestone_index"] = 1
+            try:
+                return _open_notepad(session, text, log)
+            except Exception:
+                _end(session)
+                raise
         try:
             messages = [{"role": "user", "content": planning.prompt(goal)}]
             answer = _ask(session, messages, {"schema": planning.PLAN_SCHEMA, "note": None})
