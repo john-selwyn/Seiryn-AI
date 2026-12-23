@@ -176,6 +176,22 @@ def start_agent(body: AgentRequest):
     return run_agent(agent.start, body.goal, database.log_action)
 
 
+@app.post("/api/agent/autonomous/start", dependencies=[Depends(require_app_header)])
+def start_autonomous_agent(body: AgentRequest):
+    state = run_agent(agent.start, body.goal, database.log_action, True)
+    if state["status"] == "fallback":
+        agent.stop()
+        return {"status": "stopped", "message":
+                "Autonomous task stopped because the model could not plan it. "
+                "Use PC action for fixed commands."}
+    return state
+
+
+@app.post("/api/agent/{session_id}/advance", dependencies=[Depends(require_app_header)])
+def advance_autonomous_agent(session_id: str, body: ApproveRequest):
+    return run_agent(agent.approve, session_id, body.step, database.log_action, True)
+
+
 @app.post("/api/agent/{session_id}/approve", dependencies=[Depends(require_app_header)])
 def approve_agent(session_id: str, body: ApproveRequest):
     return run_agent(agent.approve, session_id, body.step, database.log_action)
@@ -195,3 +211,4 @@ def conversations():
 def messages(conversation_id: int):
     require_conversation(conversation_id)
     return database.get_messages(conversation_id)
+
