@@ -362,7 +362,7 @@ def _capture(session, delay):
     _check_current(session)
     if session["target"]:
         control.wait_for_window(session["target"], "before capture")
-    elif not session["history"]:
+    elif not session["history"] and not session.get("milestones"):
         # First look: give the user time to leave the Seiryn page. If they do
         # not, carry on: "open Notepad" is still safe to suggest.
         try:
@@ -432,6 +432,9 @@ def _observe(session, delay):
                            height=image_size[1],
                            history="; ".join(session["history"]) or "none")
     calculating = session["calculator"]
+    if session.get("milestones"):
+        prompt += ("\nIf the current window is not an approved app, first use open_app "
+                   "to open Notepad, Calculator or Paint. Never type or click in Seiryn.")
     if calculating:
         prompt += CALCULATOR_NOTE
     messages = [{"role": "user", "content": prompt, "images": [image]}]
@@ -444,6 +447,12 @@ def _observe(session, delay):
         data = None
         try:
             data = _parse(answer)
+            approved = {process for _, process in apps.APPS.values()}
+            if (session.get("milestones") and
+                    (window["process"] not in approved or not control.is_allowed(window, None))
+                    and (not isinstance(data, dict) or data.get("action") != "open_app")):
+                raise InvalidAnswer("The current window is not an approved app. "
+                                    "Open the requested app with open_app first.")
             action = validate(data, image_size, screen_size, window, calculating,
                               bool(session["verified"]))
             already_verified = (action and action["kind"] == "calculate"
@@ -460,6 +469,12 @@ def _observe(session, delay):
             control.logger.info("model answer %d rejected: %s", attempt, error)
             rejected.append({"answer": answer[:500], "error": str(error)})
             hint = ""
+            if (session.get("milestones") and
+                    (window["process"] not in {p for _, p in apps.APPS.values()}
+                     or not control.is_allowed(window, None))):
+                hint = " Choose open_app with an allowed app name."
+                if mode["schema"]:
+                    mode["schema"] = retry_schema("open_app")
             kind = data.get("action") if isinstance(data, dict) else None
             if error.bad_field and kind in FIELDS:
                 needed = ", ".join(f'"{name}"' for name in FIELDS[kind])
@@ -589,7 +604,17 @@ def start(goal, log, autonomous=False, planned=False):
             session["milestones"] = planning.validate_steps(_parse(answer))
             session["milestone_index"] = 0
             session["calculator"] = False
-            return _guarded(session, 0)
+            # An explicit opening request can be handed off without asking the
+            # model to interpret the Seiryn browser window.
+            opening = re.match(r"^\s*(?:open|launch|start)\s+(notepad|calculator|paint)\b",
+                               goal, re.I)
+            if opening:
+                name = opening[1].lower()
+                _run(session, {"kind": "open_app", "app": name, "launch": True,
+                               "label": f"Open {name.title()}"}, log)
+                session["history"].append(f"Open {name.title()}")
+                session["target"] = apps.APPS[name][1]
+            return _guarded(session, SETTLE_SECONDS if opening else 0)
         except (ValueError, InvalidAnswer) as error:
             _end(session)
             raise control.ControlError(f"Could not create a task plan: {error}") from error
