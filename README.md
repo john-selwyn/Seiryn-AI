@@ -204,3 +204,18 @@ apps and read the Notepad editor. If either check fails, the task stops.
 This guided workflow accepts one arithmetic expression supported by Calculator.
 Other requests continue through the existing agent. Test with blank documents
 and use **Emergency stop** to interrupt the task.
+
+## Batch 9 — General task planning
+
+Enter a task and click **Plan & run**. Seiryn asks the local model for up to
+four short milestones, displays the plan and executes validated actions
+automatically. Each milestone requires a separate visual completion check.
+The original request is checked again at the end. The run stops on an
+unverified milestone, invalid plan, repeated action, error or the 12-action
+limit. **Emergency stop** remains available.
+
+Try `Open Notepad and type Hello from Seiryn` or
+`Open Paint and select the brush tool`. Plans are suggestions and the small
+local model may misunderstand them. Use blank documents and watch the screen.
+Only the existing Notepad, Calculator and Paint controls are available.
+The ordinary **AI agent** and guided workflows remain available.
