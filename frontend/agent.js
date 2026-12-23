@@ -25,6 +25,7 @@ function showProposal(state) {
     done: `The AI says the task is complete. Check the screenshot. ${state.reason}`,
     limit: "Stopped: step limit reached.",
     invalid: "Agent stopped: the model gave two invalid answers. Nothing was run.",
+    unverified: "Finished, but not verified.",
   };
   let details = `\nScreenshot window: ${describeWindow(state.window)}`;
   if (state.input_window) details += `\nInput went to: ${describeWindow(state.input_window)}`;
@@ -34,7 +35,8 @@ function showProposal(state) {
   state.rejected.forEach((attempt, index) => {
     details += `\nRejected answer ${index + 1}: ${attempt.answer}\nProblem: ${attempt.error}`;
   });
-  agentStatus.textContent = messages[state.status] + details;
+  // The Notepad workflow sends its own message.
+  agentStatus.textContent = (state.message || messages[state.status]) + details;
   agentApprove.hidden = state.status !== "waiting";
 }
 
@@ -64,7 +66,7 @@ agentButton.addEventListener("click", () => {
   input.value = "";
   agentView.hidden = true;
   agentRequest("/api/agent/start", { goal },
-    "Switch to the window the AI should see (within 10 seconds), then wait. Thinking can take minutes.");
+    "Working... An \"open Notepad and type\" request opens Notepad by itself. For other tasks, switch to the target window; thinking can take minutes.");
 });
 
 agentApprove.addEventListener("click", () => {

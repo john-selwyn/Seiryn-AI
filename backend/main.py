@@ -173,7 +173,7 @@ def run_agent(function, *args):
 
 @app.post("/api/agent/start", dependencies=[Depends(require_app_header)])
 def start_agent(body: AgentRequest):
-    return run_agent(agent.start, body.goal)
+    return run_agent(agent.start, body.goal, database.log_action)
 
 
 @app.post("/api/agent/{session_id}/approve", dependencies=[Depends(require_app_header)])

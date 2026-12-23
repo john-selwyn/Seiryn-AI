@@ -117,6 +117,67 @@ def validate(data, image_size, screen_size, window):
     return action
 
 
+def notepad_text(goal):
+    """The text, if the request is exactly "open Notepad and type ..."."""
+    try:
+        actions = control.parse(goal)
+    except control.ControlError:
+        return None
+    if [a["kind"] for a in actions] != ["open_notepad", "type"]:
+        return None
+    return actions[1]["text"]
+
+
+def _run(session, action, log):
+    """Run one action through control, so stop, logging and fail-safe apply."""
+    with _lock:
+        _check_current(session)
+        plan = control.load_plan([action])
+    return control.run_step(plan["id"], 0, log)
+
+
+def _state(session, status, action, message):
+    """Panel contents for the Notepad workflow (no AI model involved)."""
+    image, image_size, _ = screenshot.capture_for_agent()
+    _check_current(session)
+    session["pending"] = action
+    return {
+        "id": session["id"], "step": len(session["history"]), "max_steps": 2,
+        "status": status, "action": action, "reason": "Taken from your request.",
+        "message": message, "image": image, "image_size": image_size,
+        "rejected": [], "schema_error": None,
+        "window": control.active_window(), "input_window": session["input_window"],
+    }
+
+
+def _open_notepad(session, text, log):
+    window = _run(session, {"kind": "open_notepad", "workflow": True,
+                            "label": "Open Notepad"}, log)
+    session["history"].append("Open Notepad")
+    existing = control.read_editor_text(window.get("handle"))
+    note = ""
+    if existing:
+        note = (f" Note: this tab already has {len(existing)} characters; the text "
+                "is added at the cursor. Press Ctrl+N in Notepad first to avoid that.")
+    action = {"kind": "type", "workflow": True, "text": text,
+              "handle": window.get("handle"), "window": control.NOTEPAD,
+              "label": f'Type "{text}" into Notepad'}
+    return _state(session, "waiting", action,
+                  f"Notepad is open. Approve to type \"{text}\".{note}")
+
+
+def _finish_notepad(session, result):
+    verified = result["verified"]
+    message = {
+        True: "Done. Verified: the text is in Notepad.",
+        False: "Typed, but Notepad does not show the exact text. Check it (Caps "
+               "Lock or autocorrect can change it).",
+        None: "Typed, but Notepad's text could not be read. Check it yourself.",
+    }[verified]
+    control.logger.info("Notepad result check: %s", verified)
+    return _state(session, "done" if verified else "unverified", None, message)
+
+
 def _check_current(session):
     if session is not _session:
         raise control.Stopped("Stopped.")
@@ -234,7 +295,14 @@ def _guarded(session, delay):
     return state
 
 
-def start(goal):
+def _end(session):
+    global _session
+    with _lock:
+        if _session is session:
+            _session = None
+
+
+def start(goal, log):
     global _session
     with _lock:
         control.stop()  # cancel any older plan
@@ -242,27 +310,33 @@ def start(goal):
         session = {"id": uuid.uuid4().hex, "goal": goal, "history": [], "pending": None,
                    "target": None, "input_window": None}
         _session = session
-    return _guarded(session, control.COUNTDOWN_SECONDS)
+    text = notepad_text(goal)
+    if text is None:
+        return _guarded(session, control.COUNTDOWN_SECONDS)
+    try:
+        return _open_notepad(session, text, log)
+    except Exception:
+        _end(session)
+        raise
 
 
 def approve(session_id, step, log):
-    """Run the proposal the user approved, then look at the screen again."""
-    global _session
+    """Run the proposal the user approved, then check the result."""
     with _lock:
         session = _session
         if (not session or session["id"] != session_id
                 or len(session["history"]) != step or not session["pending"]):
             raise control.ControlError("That step is no longer active.")
         action, session["pending"] = session["pending"], None  # single use
-        plan = control.load_plan([action])
     try:
-        session["input_window"] = control.run_step(plan["id"], 0, log)
+        result = _run(session, action, log)
+        session["input_window"] = result
+        session["history"].append(action["label"])
+        if action.get("workflow"):
+            return _finish_notepad(session, result)
     except Exception:
-        with _lock:
-            if _session is session:
-                _session = None
+        _end(session)
         raise
-    session["history"].append(action["label"])
     # Remember which program to look at next ("wait" keeps the previous one).
     if action["kind"] == "open_notepad":
         session["target"] = control.NOTEPAD

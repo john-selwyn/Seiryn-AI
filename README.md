@@ -63,15 +63,18 @@ Safety notes:
 The model looks at your screen and suggests **one action at a time**: open
 Notepad, click, type, scroll or wait. You approve each one.
 
-Demo:
+Demo (guided, no AI model needed):
 
-1. Type `Open Notepad and type Hello from Seiryn.` and click **AI agent**.
-2. Minimize the browser within 10 seconds and wait.
-3. Return to Seiryn, check the suggestion, and click **Approve**.
-4. Notepad is brought forward automatically. Wait a moment, then return for
-   the next suggestion. If Notepad does not come forward, click it.
+1. Type `Open Notepad and type Hello from Seiryn` and click **AI agent**.
+   Notepad is launched and brought forward without another approval.
+2. Wait a moment, return to Seiryn, and click **Approve**.
+3. Notepad comes forward again, the text is typed, and Seiryn reads Notepad's
+   text to check it. Return to Seiryn to see the result.
 
-For other programs, click the target window within 10 seconds of approving.
+If Windows will not bring Notepad forward, the agent stops and says why.
+
+Other requests are planned by the model, one approved action at a time. For
+those, switch to the target window within 10 seconds of starting or approving.
 
 ### Ollama grammar errors
 

@@ -23,6 +23,14 @@ def _libraries():
          [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
           ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
         (kernel32.CloseHandle, [wintypes.HANDLE], wintypes.BOOL),
+        (kernel32.GetCurrentThreadId, [], wintypes.DWORD),
+        (user32.IsWindow, [wintypes.HWND], wintypes.BOOL),
+        (user32.BringWindowToTop, [wintypes.HWND], wintypes.BOOL),
+        (user32.AttachThreadInput, [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL], wintypes.BOOL),
+        (user32.GetClassNameW, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+        (user32.SendMessageTimeoutW,
+         [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT,
+          wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)], ctypes.c_ssize_t),
     ]
     for function, arguments, result in signatures:
         function.argtypes, function.restype = arguments, result
@@ -42,7 +50,7 @@ def _describe(user32, kernel32, handle):
         if kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
             name = path.value.rsplit("\\", 1)[-1].lower()
         kernel32.CloseHandle(process)
-    return {"title": title.value, "process": name}
+    return {"title": title.value, "process": name, "handle": handle}
 
 
 def foreground():
@@ -71,13 +79,65 @@ def focus_process(name):
 
     user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
     user32.EnumWindows(visit, 0)
-    if not found:
+    return bool(found) and focus_window(found[0])
+
+
+def focus_window(handle):
+    """Ask Windows to bring one window forward. False if it no longer exists.
+
+    Windows may still refuse, so the caller must check what is in front.
+    """
+    user32, kernel32 = _libraries()
+    if not user32.IsWindow(handle):
         return False
-    if user32.IsIconic(found[0]):
-        user32.ShowWindow(found[0], 9)  # restore a minimised window
-    # Windows blocks background programs from switching windows. A tap of Alt
-    # lifts that block. The caller must still verify what is in front.
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.SetForegroundWindow(found[0])
-    user32.keybd_event(0x12, 0, 2, 0)
+    if user32.IsIconic(handle):
+        user32.ShowWindow(handle, 9)  # restore a minimised window
+    # Windows blocks background programs from switching windows. Joining the
+    # front window's input queue and tapping Alt usually lifts that block.
+    ours = kernel32.GetCurrentThreadId()
+    theirs = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+    attached = bool(theirs) and theirs != ours and user32.AttachThreadInput(ours, theirs, True)
+    try:
+        # Release Alt before switching so Notepad never sees it and opens a menu.
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.BringWindowToTop(handle)
+        user32.SetForegroundWindow(handle)
+    finally:
+        if attached:
+            user32.AttachThreadInput(ours, theirs, False)
     return True
+
+
+def read_editor_text(handle):
+    """The text in Notepad's visible editor, or None if it cannot be read."""
+    user32, _ = _libraries()
+    editors = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(child, _):
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(child, name, 64)
+        # Windows 11 Notepad uses the first, classic Notepad the second.
+        if name.value in ("RichEditD2DPT", "Edit") and user32.IsWindowVisible(child):
+            editors.append(child)
+            return False
+        return True
+
+    user32.EnumChildWindows(handle, visit, 0)
+    if not editors:
+        return None
+
+    def send(message, size, pointer):
+        result = ctypes.c_size_t()
+        ok = user32.SendMessageTimeoutW(
+            editors[0], message, size, pointer, 0x2, 2000, ctypes.byref(result))
+        return result.value if ok else None
+
+    length = send(0x000E, 0, 0)  # WM_GETTEXTLENGTH
+    if length is None or length > 1_000_000:
+        return None
+    text = ctypes.create_unicode_buffer(length + 1)
+    if send(0x000D, length + 1, ctypes.addressof(text)) is None:  # WM_GETTEXT
+        return None
+    return text.value

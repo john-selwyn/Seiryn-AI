@@ -8,7 +8,7 @@ from backend import agent, control, ollama_client, screenshot
 from tests.test_api import client  # noqa: F401
 from tests.test_control import HEADERS, pc, typed  # noqa: F401
 
-GOAL = "Open Notepad and type Hello from Seiryn."
+GOAL = "Write a greeting in Notepad."  # handled by the model
 OPEN = {"action": "open_notepad", "reason": "need Notepad"}
 TYPE = {"action": "type", "text": "Hello from Seiryn", "reason": "type it"}
 DONE = {"action": "done", "reason": "text is visible"}

@@ -12,6 +12,8 @@ COUNTDOWN_SECONDS = 3  # time to place the mouse for manual mouse actions
 HANDOFF_SECONDS = 10  # longest wait for the target window to come forward
 FOCUS_SETTLE_SECONDS = 0.5
 NOTEPAD = "notepad.exe"
+STABLE_SECONDS = 1.0  # Notepad must stay unchanged in front this long
+ACTIVATION_TRIES = 3
 logger = logging.getLogger("uvicorn.error")  # shows in the server terminal
 MAX_TEXT = 500
 # Only these keys can be pressed. The Windows key is deliberately left out.
@@ -194,6 +196,46 @@ def focus_process(name):
     return windows.focus_process(name)
 
 
+def focus_window(handle):
+    return windows.focus_window(handle)
+
+
+def read_editor_text(handle):
+    return windows.read_editor_text(handle)
+
+
+def bring_notepad_forward(handle=None):
+    """Put Notepad in front and wait until it is stable. No user action needed."""
+    deadline = time.monotonic() + HANDOFF_SECONDS
+    tries, last, since = 0, None, 0
+    while True:
+        _check_stop()
+        window = active_window()
+        in_front = window["process"] == NOTEPAD and (
+            handle is None or window.get("handle") == handle)
+        if in_front:
+            if window != last:
+                last, since = window, time.monotonic()
+            if time.monotonic() - since >= STABLE_SECONDS:
+                logger.info("Notepad is ready: %s", describe(window))
+                return window
+        else:
+            last = None
+            if tries < ACTIVATION_TRIES:
+                if focus_window(handle) if handle else focus_process(NOTEPAD):
+                    tries += 1
+                    if active_window()["process"] == NOTEPAD:
+                        continue
+        if time.monotonic() >= deadline:
+            raise ControlError(
+                "Stopped: Windows did not bring Notepad to the front (or it did not "
+                f"stay there). Detected {describe(window)}. Nothing was typed. "
+                "Close any pop-up or full-screen app, check that Notepad is not "
+                "running as Administrator, and try again."
+            )
+        stop_event.wait(0.25)
+
+
 def describe(window):
     return f"'{window['title']}' ({window['process'] or 'unknown program'})"
 
@@ -255,6 +297,9 @@ def _execute(action):
         return
     _check_stop()
 
+    if action.get("workflow"):
+        return _notepad_step(action)
+
     if kind == "open_notepad":
         subprocess.Popen([NOTEPAD])
         try:
@@ -298,3 +343,30 @@ def _execute(action):
     elif kind == "press":
         gui.hotkey(*action["keys"].split("+"))
     return window
+
+
+def _notepad_step(action):
+    """The guided "open Notepad and type" workflow."""
+    if action["kind"] == "open_notepad":
+        subprocess.Popen([NOTEPAD])
+        return bring_notepad_forward()
+
+    handle, text = action["handle"], action["text"]
+    window = bring_notepad_forward(handle)
+    gui = _gui()
+    before = read_editor_text(handle)
+    for character in text:
+        _check_stop()
+        now = active_window()
+        if now["process"] != NOTEPAD or now.get("handle") != handle:
+            raise ControlError(
+                f"Stopped while typing: {describe(now)} came to the front.")
+        gui.write(character)
+    if stop_event.wait(FOCUS_SETTLE_SECONDS):
+        raise Stopped("Stopped.")
+    after = read_editor_text(handle)
+    # True only if one more copy of the text is there than before.
+    verified = None
+    if before is not None and after is not None:
+        verified = after.count(text) > before.count(text)
+    return {**window, "verified": verified}
