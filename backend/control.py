@@ -151,6 +151,17 @@ def load_plan(actions):
         return dict(_plan)
 
 
+def prepare_task():
+    """Cancel old plans without clearing a stop while input is still running."""
+    global _plan
+    with _lock:
+        _plan = None
+        if _running:
+            stop_event.set()
+            raise ControlError("The previous action is still stopping. Try again shortly.")
+        stop_event.clear()
+
+
 def stop():
     """Cancel the plan and interrupt the running action."""
     global _plan
