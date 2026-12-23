@@ -1,0 +1,176 @@
+# Seiryn AI
+
+A local AI chat app for Windows, built with FastAPI and Ollama.
+It can capture and describe your screen, and run PC actions you approve.
+
+## Setup (first time)
+
+Install [Python](https://www.python.org/downloads/) 3.13,
+[Git](https://git-scm.com/download/win) and [Ollama](https://ollama.com/download).
+Then, in PowerShell:
+
+    git clone https://github.com/john-selwyn/Seiryn-AI
+    cd Seiryn-AI
+    python -m venv .venv
+    .venv\Scripts\python.exe -m pip install -r requirements.txt
+    ollama pull qwen2.5vl:3b
+
+## Run
+
+Make sure Ollama is running, then from the `Seiryn-AI` folder:
+
+    .venv\Scripts\python.exe -m uvicorn backend.main:app --reload
+
+Open http://127.0.0.1:8000. Press `Ctrl+C` to stop.
+
+Enter sends a message; Shift+Enter adds a new line.
+Chats are saved on your PC in `data/seiryn.db`.
+
+## PC actions
+
+Type a command in the message box and click **PC action** (not Send).
+Check the steps, then approve them one at a time.
+
+Demo: `Open Notepad and type Hello from Seiryn.`
+
+1. Approve step 1. Notepad opens. If it shows old text, press `Ctrl+N`.
+2. Return to Seiryn and approve step 2. Notepad is brought forward automatically.
+
+| Command | Example |
+| --- | --- |
+| Open an app | `open notepad`, `open calculator`, `open paint` |
+| Type one line | `type Hello` (must be the last step) |
+| Press keys | `press ctrl+s` (also enter, tab, esc, backspace, ctrl+a/c/v/x/z) |
+| Move or click | `move mouse to 500, 300`, `click at 500, 300`, `right click at 500, 300`, `double click at 500, 300` |
+| Scroll | `scroll down 3` (put the mouse over the target window) |
+
+Join steps with `and` or `then`. These fixed commands are not interpreted by AI.
+
+**To stop:** click **Emergency stop**, or push the mouse hard into any corner
+of the main screen (PyAutoGUI fail-safe).
+
+Safety notes:
+
+- Coordinates are real screen pixels, not positions in the screenshot preview.
+- Typing after "open notepad" only runs if the active program is
+  `notepad.exe`. Other typing goes to the window you click within 10 seconds.
+- Executed, failed and stopped actions, including typed text, are logged in
+  `data/seiryn.db`. Never use this to type passwords.
+- Do not run the terminal or app as Administrator.
+
+## AI agent (experimental)
+
+Describe a task and click **AI agent**. The model looks at your screen and
+suggests **one action at a time**: open an approved app, click, type, scroll or
+wait. You approve each one, then it looks again.
+
+- **Approved apps:** Notepad, Calculator, Paint (list in `backend/apps.py`).
+- **Never acted in:** Command Prompt, PowerShell, Windows Terminal, Registry Editor.
+- **Another program:** switch to its window within 10 seconds of clicking
+  **AI agent**. After that, Seiryn brings that same window back for each step.
+- **Fallback:** if Ollama fails on the first step, and your request is also a
+  fixed command (for example `open paint`), those steps are offered for approval.
+- Calculator is recognised by its English window title.
+
+Try: `What is 25 times 4? Use the calculator.`
+
+A request that names Calculator (and no other app) opens or focuses it straight
+away, without approval. The model may then only propose a calculation, which you
+approve. Include "calculator" in the request to use this.
+
+**Calculator:** the `calculate` action clears the display, enters the sum, presses
+Equals, then copies the display (`Ctrl+C`) to check it. **This replaces whatever
+is on your clipboard.** Sums may use `+ -` or `* /`, not both at once. Use
+Standard or Scientific mode on English number format.
+
+Demo (guided, no AI model needed):
+
+1. Type `Open Notepad and type Hello from Seiryn` and click **AI agent**.
+   Notepad is launched and brought forward without another approval.
+2. Wait a moment, return to Seiryn, and click **Approve**.
+3. Notepad comes forward again, the text is typed, and Seiryn reads Notepad's
+   text to check it. Return to Seiryn to see the result.
+
+If Windows will not bring Notepad forward, the agent stops and says why.
+
+Other requests are planned by the model, one approved action at a time. For
+those, switch to the target window within 10 seconds of starting or approving.
+
+### Ollama grammar errors
+
+If Ollama fails on the structured-output request (for example `Unexpected
+empty grammar stack`), the agent asks again without it. The same Python checks
+apply. To test your setup with a drawn image (no mouse or keyboard use):
+
+    $env:SEIRYN_OLLAMA_TEST = "1"
+    .venv\Scripts\python.exe -m pytest tests/test_ollama_integration.py -v -rxX
+    Remove-Item Env:SEIRYN_OLLAMA_TEST
+
+`XPASS` or `XFAIL` for the union test is only information.
+If errors keep repeating, run `ollama stop qwen2.5vl:3b` and try again.
+
+### Window diagnostics
+
+The panel and the server terminal show the detected window title and program
+(`before capture`, `during capture`, `before typing`). Include those lines when
+reporting a problem. They can contain private text from window titles.
+
+- An invalid answer is retried once. The panel shows what the model sent and
+  why it was rejected. Nothing invalid runs. An on-screen coordinate can still
+  be the wrong one, so always check the red circle.
+- It stops on completion, an error, **Emergency stop**, or after 8 actions.
+- Your screen is sent only to Ollama on your PC. Screenshots are not saved.
+  Action labels, including typed text, are logged.
+- A small model makes mistakes. **Read every suggestion.** For clicks, check
+  the red circle. It may also claim it is done when it is not.
+- Actions that act on a window are refused if a different app is active.
+  This checks the app, not the exact tab or file.
+- Clicking the desktop or taskbar may be refused (no window title).
+- Start on the primary monitor, with private and important windows closed.
+
+## Screen capture
+
+1. Click **Capture screen**, then switch to the window you want within 3 seconds.
+2. Return to Seiryn and check the preview.
+3. Click **Describe**, or **Discard** to drop it.
+
+- Captures the primary monitor only, and only when you click. No Windows
+  permission setup is needed; the `pillow` package does the capture.
+- Screenshots are not saved. The model's description **is** saved in chat
+  history and may repeat private text that was on screen.
+- The description uses only the screenshot, not earlier messages.
+- Do not start the server with `--host 0.0.0.0`: others on your network
+  must not be able to reach an app that can see your screen.
+
+## Update an existing install
+
+    .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+## Test
+
+    .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+    .venv\Scripts\python.exe -m pytest
+
+## Folders
+
+- `backend/` - API, database and Ollama connection
+- `frontend/` - chat page (HTML, CSS, JavaScript)
+- `tests/` - automated tests (Ollama is mocked)
+
+
+## Batch 8: progress and completion checks
+
+For general model-driven tasks, Seiryn rejects an immediately repeated action
+when the captured screen is unchanged. It retries the suggestion once and
+stops if the model repeats it. A changed screen permits the same action again.
+
+When the model proposes finishing a general task, Seiryn asks for a separate
+visual assessment. If that check cannot confirm the visible result, the panel
+shows completion as unverified and offers no further action. Visual assessment
+can still be wrong; inspect the screen yourself. Guided Notepad and Calculator
+result checks retain their existing behavior.
+
+To test, open Paint and ask the agent to select a brush. Review each proposed
+action and stop if it repeats without progress. For automated checks, install
+requirements-dev.txt and run pytest as described above. Real Windows and Ollama
+behavior still requires a local test.
