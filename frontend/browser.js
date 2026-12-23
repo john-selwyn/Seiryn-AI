@@ -59,7 +59,7 @@ document.getElementById("browser-research").addEventListener("click", async () =
   try {
     const result = await post("/api/browser/research", { query });
     if (run === browserRun) {
-      browserOutput.textContent = result.summary + "\nSources\n" + result.sources.join("\n");
+      browserOutput.textContent = result.summary + " · " + result.elapsed_seconds + "s\nSources\n" + result.sources.join("\n");
     }
   } catch (error) {
     if (run === browserRun) browserOutput.textContent = error.message;
