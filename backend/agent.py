@@ -8,7 +8,7 @@ import re
 import threading
 import uuid
 
-from backend import apps, calculator, control, ollama_client, screenshot, workflows
+from backend import apps, calculator, control, ollama_client, screenshot, workflows, planning
 
 MAX_STEPS = 8
 SETTLE_SECONDS = 1.5  # let the screen update before looking again
@@ -395,7 +395,7 @@ def _action_key(action):
     return (action["kind"], *(action.get(k) for k in fields.get(action["kind"], ())))
 
 
-def _verify_done(session, image):
+def _verify_done(session, image, goal=None):
     """Ask for a separate visual assessment; uncertainty never authorizes input."""
     prompt = (
         "Check whether the task is complete using the current screenshot. "
@@ -403,7 +403,7 @@ def _verify_done(session, image):
         "Only return complete=true if the requested result is visibly supported. "
         "If the result cannot be seen, return false. Return JSON with a boolean "
         "'complete' and a short string 'reason'.\n"
-        f"Task: {session['goal']}\n"
+        f"Task: {goal or session['goal']}\n"
         f"Executed actions: {'; '.join(session['history']) or 'none'}"
     )
     try:
@@ -424,7 +424,11 @@ def _observe(session, delay):
     """Capture the screen, ask the model, and store its checked proposal."""
     window, (image, image_size, screen_size) = _capture(session, delay)
     frame = hashlib.sha256(image.encode("ascii")).hexdigest()
-    prompt = PROMPT.format(goal=session["goal"], width=image_size[0],
+    current_goal = session["goal"]
+    if session.get("milestones"):
+        current_goal = (f"Overall request: {session['goal']}\n"
+                        f"Current milestone only: {session['milestones'][session['milestone_index']]}")
+    prompt = PROMPT.format(goal=current_goal, width=image_size[0],
                            height=image_size[1],
                            history="; ".join(session["history"]) or "none")
     calculating = session["calculator"]
@@ -475,16 +479,27 @@ def _observe(session, delay):
         action = None
     completion_message = None
     if (not calculating and len(rejected) < 2 and action is None
-            and data.get("action") == "done"):
-        complete, reason = _verify_done(session, image)
+            and (data.get("action") == "done" or session.get("milestones"))):
+        milestones = session.get("milestones")
+        check_goal = milestones[session["milestone_index"]] if milestones else None
+        complete, reason = _verify_done(session, image, check_goal)
         completion_message = ("Visual check: " if complete else "Completion unverified: ") + reason
+        if complete and milestones:
+            if session["milestone_index"] + 1 < len(milestones):
+                session["milestone_index"] += 1
+                session["last_action"] = None
+                session["last_frame"] = None
+                return _observe(session, 0)
+            # Check the original request as well as the final milestone.
+            complete, reason = _verify_done(session, image, session["goal"])
+            completion_message = ("Visual check: " if complete else "Completion unverified: ") + reason
     if len(rejected) == 2:
         status = "invalid"
     elif completion_message and not complete:
         status = "unverified"
     elif action is None:
         status = "done"
-    elif len(session["history"]) >= MAX_STEPS:
+    elif len(session["history"]) >= (12 if session.get("milestones") else MAX_STEPS):
         status, action = "limit", None
     else:
         status = "waiting"
@@ -492,7 +507,10 @@ def _observe(session, delay):
     session["proposal_frame"] = frame
     return {
         "id": session["id"], "step": len(session["history"]),
-        "max_steps": MAX_STEPS, "status": status, "action": action,
+        "max_steps": 12 if session.get("milestones") else MAX_STEPS,
+        "milestones": session.get("milestones"),
+        "milestone_index": session.get("milestone_index"),
+        "status": status, "action": action,
         "reason": str(data.get("reason", ""))[:300],
         "rejected": rejected, "schema_error": mode["note"], "message": completion_message,
         "window": window, "input_window": session["input_window"],
@@ -553,7 +571,7 @@ def _recipe_after_calculation(session, action, result, log):
     return _state(session, "waiting", pending, "Verified result ready for Notepad.")
 
 
-def start(goal, log, autonomous=False):
+def start(goal, log, autonomous=False, planned=False):
     global _session
     with _lock:
         control.stop()  # cancel any older plan
@@ -563,6 +581,21 @@ def start(goal, log, autonomous=False):
                    "verified": set(), "calculator": wants_calculator(goal),
                    "autonomous": autonomous}
         _session = session
+    if planned:
+        try:
+            messages = [{"role": "user", "content": planning.prompt(goal)}]
+            answer = _ask(session, messages, {"schema": planning.PLAN_SCHEMA, "note": None})
+            _check_current(session)
+            session["milestones"] = planning.validate_steps(_parse(answer))
+            session["milestone_index"] = 0
+            session["calculator"] = False
+            return _guarded(session, 0)
+        except (ValueError, InvalidAnswer) as error:
+            _end(session)
+            raise control.ControlError(f"Could not create a task plan: {error}") from error
+        except Exception:
+            _end(session)
+            raise
     if autonomous:
         try:
             expression = workflows.calculation_to_notepad(goal)
