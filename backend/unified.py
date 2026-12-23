@@ -4,7 +4,7 @@ import re
 import unicodedata
 from urllib.parse import urlsplit
 
-from backend import agent, browser_research, control, web_browser
+from backend import agent, browser_research, control, web_browser, task_progress
 
 _task = None
 _session = None
@@ -18,6 +18,11 @@ def parse_task(goal):
         r"(?:and\s+)?then\s+(?:type|write)\s+(?:the|its)\s+summary\s+"
         r"(?:into|in|to)\s+notepad\s*\.?\s*", goal, re.I,
     )
+    if not match:
+        match = re.fullmatch(
+            r"\s*(?:research|search for)\s+(.+?)\s*,?\s+(?:then\s+)?"
+            r"(?:open|launch)\s+notepad\s+and\s+(?:write|type)\s+"
+            r"(?:a|the)\s+summary(?:\s+(?:of it|into it))?\s*\.?\s*", goal, re.I)
     return match[1].strip().rstrip(",") if match else None
 
 
@@ -66,6 +71,7 @@ async def run(query, log):
         agent.check_reserved(session)
         # The first source is the search results page. Require a visited result.
         text = note_text(research["summary"], research["sources"][1:])
+        task_progress.report("Opening Notepad and verifying the note")
         result = await asyncio.to_thread(agent.deliver_unified_note, session, text, log)
         return {"status": result["status"], "message": result["message"],
                 "note": text, "sources": research["sources"]}
