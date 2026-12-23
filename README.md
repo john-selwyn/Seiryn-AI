@@ -273,3 +273,16 @@ Notepad tab. The note is limited to 500 ASCII characters. The full source
 list is shown in the browser panel when using its button. Seiryn stops if
 no usable source or blank tab can be verified. Inspect Notepad if typing
 is interrupted. Emergency Stop cancels further work.
+
+## Batch 13 — Faster research and visible pointer
+
+For Bing search pages with recognizable organic results, research visits up
+to two ranked results from different hosts without a separate model selection
+request. Other result layouts retain the model selection fallback. Research
+shows elapsed time in the Browser tools panel. Actual speed depends on the
+sites and local model.
+
+The separate Seiryn Chromium window displays a blue pointer during link
+navigation. Autonomous desktop clicks move the Windows pointer before
+clicking and recheck the target after movement. Emergency Stop and target
+checks remain enabled. This does not control your existing Edge session.
