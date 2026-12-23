@@ -1,3 +1,6 @@
 fastapi
 uvicorn
 httpx
+pillow
+pyautogui
+playwright==1.66.1
